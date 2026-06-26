@@ -8,10 +8,11 @@ import {
   MapPin, Clipboard, AlertCircle, Wrench, ChevronRight, Eye, RefreshCcw,
   LogOut, ShieldAlert, UserCheck, Shield, Users, Edit, Trash2, Box, Key
 } from "lucide-react";
-import { 
-  createRequestAction, approveRequestAction, receiveWorkshopAction, 
+import {
+  createRequestAction, approveRequestAction, receiveWorkshopAction,
   dispatchSiteAction, returnWorkshopAction, logoutAction,
-  editRequestAction, deleteRequestAction, changePasswordAction
+  editRequestAction, deleteRequestAction, changePasswordAction,
+  confirmSiteReceiptAction
 } from "./actions";
 import UserManagement from "./UserManagement";
 import InventoryPanel from "./InventoryPanel";
@@ -102,6 +103,9 @@ interface MachineRequest {
   sentSiteDate: string | Date | null;
   transferNoteNo: string | null;
   dispatchNotes: string | null;
+  siteConfirmedDate: string | Date | null;
+  siteConfirmNotes: string | null;
+  siteConfirmedBy: string | null;
   returnedDate: string | Date | null;
   returnReason: string | null;
   returnNotes: string | null;
@@ -144,7 +148,7 @@ export default function Dashboard({
   const [statusFilter, setStatusFilter] = useState("ALL");
   
   // Modals
-  const [activeModal, setActiveModal] = useState<"REQUEST" | "RECEIVE" | "DISPATCH" | "RETURN" | "TIMELINE" | "USER_MANAGEMENT" | "EDIT" | "CHANGE_PASSWORD" | null>(null);
+  const [activeModal, setActiveModal] = useState<"REQUEST" | "RECEIVE" | "DISPATCH" | "SITE_CONFIRM" | "RETURN" | "TIMELINE" | "USER_MANAGEMENT" | "EDIT" | "CHANGE_PASSWORD" | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<MachineRequest | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStatus, setUploadStatus] = useState("");
@@ -194,6 +198,12 @@ export default function Dashboard({
     siteId: ""
   });
 
+  // Site Confirmation State
+  const [siteConfirmData, setSiteConfirmData] = useState({
+    siteConfirmedDate: new Date().toLocaleDateString("en-CA"),
+    siteConfirmNotes: ""
+  });
+
   // Return from Site State
   const [returnData, setReturnData] = useState({
     returnedDate: new Date().toLocaleDateString("en-CA"),
@@ -236,12 +246,16 @@ export default function Dashboard({
     return matchesSearch && matchesStatus;
   });
 
-  // Sort Requests: IN_REPAIR or those with DAMAGED/BROKEN physical machines are bubbled to the top, then sorted by createdAt desc
+  // Sort Requests: IN_REPAIR or SENT_TO_SITE awaiting confirmation bubble to top
   const sortedRequests = [...filteredRequests].sort((a, b) => {
     const aDamaged = a.status === "IN_REPAIR" || (a.machine && (a.machine.condition === "DAMAGED" || a.machine.condition === "BROKEN"));
     const bDamaged = b.status === "IN_REPAIR" || (b.machine && (b.machine.condition === "DAMAGED" || b.machine.condition === "BROKEN"));
+    const aAwait = a.status === "SENT_TO_SITE";
+    const bAwait = b.status === "SENT_TO_SITE";
     if (aDamaged && !bDamaged) return -1;
     if (!aDamaged && bDamaged) return 1;
+    if (aAwait && !bAwait) return -1;
+    if (!aAwait && bAwait) return 1;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
 
@@ -251,7 +265,7 @@ export default function Dashboard({
     pending: requests.filter(r => r.status === "PENDING").length,
     approved: requests.filter(r => r.status === "APPROVED").length,
     workshop: requests.filter(r => r.status === "RECEIVED_WORKSHOP").length,
-    site: requests.filter(r => r.status === "SENT_TO_SITE").length,
+    site: requests.filter(r => r.status === "SENT_TO_SITE" || r.status === "SITE_CONFIRMED").length,
     repair: requests.filter(r => r.status === "IN_REPAIR").length,
     returned: requests.filter(r => r.status === "RETURNED_WORKSHOP").length,
   };
@@ -276,7 +290,9 @@ export default function Dashboard({
       case "RECEIVED_WORKSHOP":
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-900/50">At Workshop</span>;
       case "SENT_TO_SITE":
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/50">Active on Site</span>;
+        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/50">En Route to Site</span>;
+      case "SITE_CONFIRMED":
+        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/30 dark:text-teal-400 dark:border-teal-900/50">Confirmed at Site</span>;
       case "IN_REPAIR":
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/30 dark:text-rose-455 dark:border-rose-900/50">In Repair / Breakdown</span>;
       case "RETURNED_WORKSHOP":
@@ -476,6 +492,47 @@ export default function Dashboard({
         setActiveModal(null);
         setSelectedRequest(null);
         setReturnData({ returnedDate: new Date().toLocaleDateString("en-CA"), returnReason: "PROJECT_END", condition: "GOOD", returnNotes: "" });
+        setSelectedFiles(null);
+        setFilePreviews(null);
+        router.refresh();
+      }
+    } catch (err: any) {
+      setSubmitting(false);
+      setUploadStatus("");
+      setErrorMsg(err.message || "Something went wrong during file uploads");
+    }
+  };
+
+  const handleSiteConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRequest) return;
+    setSubmitting(true);
+    setErrorMsg("");
+
+    try {
+      const uploadedMedia = await uploadFiles("SITE_CONFIRM");
+
+      if (!uploadedMedia || uploadedMedia.length === 0) {
+        setErrorMsg("Please attach photos or videos as proof of site arrival.");
+        setSubmitting(false);
+        setUploadStatus("");
+        return;
+      }
+
+      const res = await confirmSiteReceiptAction({
+        id: selectedRequest.id,
+        siteConfirmedDate: siteConfirmData.siteConfirmedDate,
+        siteConfirmNotes: siteConfirmData.siteConfirmNotes,
+        mediaFiles: uploadedMedia
+      });
+
+      setSubmitting(false);
+      if (res.error) {
+        setErrorMsg(res.error);
+      } else {
+        setActiveModal(null);
+        setSelectedRequest(null);
+        setSiteConfirmData({ siteConfirmedDate: new Date().toLocaleDateString("en-CA"), siteConfirmNotes: "" });
         setSelectedFiles(null);
         setFilePreviews(null);
         router.refresh();
@@ -787,7 +844,8 @@ export default function Dashboard({
                   <option value="PENDING">Pending Approval</option>
                   <option value="APPROVED">Approved Requests</option>
                   <option value="RECEIVED_WORKSHOP">At Workshop</option>
-                  <option value="SENT_TO_SITE">Active on Site</option>
+                  <option value="SENT_TO_SITE">En Route to Site</option>
+                  <option value="SITE_CONFIRMED">Confirmed at Site</option>
                   <option value="IN_REPAIR">In Repair / Breakdown</option>
                   <option value="RETURNED_WORKSHOP">Project Completed</option>
                 </select>
@@ -808,6 +866,7 @@ export default function Dashboard({
                 sortedRequests.map((req) => {
                   const receiptImages = req.mediaFiles.filter(m => m.phase === "RECEIPT");
                   const dispatchImages = req.mediaFiles.filter(m => m.phase === "DISPATCH");
+                  const siteConfirmImages = req.mediaFiles.filter(m => m.phase === "SITE_CONFIRM");
                   const returnImages = req.mediaFiles.filter(m => m.phase === "RETURN");
                   
                   // Check if the assigned machine is broken/damaged, or if request status itself is IN_REPAIR
@@ -889,6 +948,11 @@ export default function Dashboard({
                           {dispatchImages.length > 0 && (
                             <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
                               {dispatchImages.length} Dispatch Media
+                            </span>
+                          )}
+                          {siteConfirmImages.length > 0 && (
+                            <span className="px-2 py-0.5 rounded bg-teal-950/40 border border-teal-900/40 text-teal-400">
+                              {siteConfirmImages.length} Site Arrival Proof
                             </span>
                           )}
                           {returnImages.length > 0 && (
@@ -982,8 +1046,25 @@ export default function Dashboard({
                             </button>
                           )}
 
-                          {/* Return: ADMIN or SK */}
+                          {/* Site Confirm: ADMIN or SK (after dispatch) */}
                           {req.status === "SENT_TO_SITE" && canModify && (
+                            <button
+                              onClick={() => {
+                                setErrorMsg("");
+                                setSelectedRequest(req);
+                                setSiteConfirmData({ siteConfirmedDate: new Date().toLocaleDateString("en-CA"), siteConfirmNotes: "" });
+                                setFilePreviews(null);
+                                setSelectedFiles(null);
+                                setActiveModal("SITE_CONFIRM");
+                              }}
+                              className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition animate-pulse"
+                            >
+                              Confirm at Site
+                            </button>
+                          )}
+
+                          {/* Return: ADMIN or SK (after site confirmation) */}
+                          {req.status === "SITE_CONFIRMED" && canModify && (
                             <button
                               onClick={() => {
                                 setErrorMsg("");
@@ -1265,7 +1346,8 @@ export default function Dashboard({
                       <option value="PENDING">Pending Approval</option>
                       <option value="APPROVED">Approved</option>
                       <option value="RECEIVED_WORKSHOP">At Workshop</option>
-                      <option value="SENT_TO_SITE">Sent to Site</option>
+                      <option value="SENT_TO_SITE">En Route to Site</option>
+                      <option value="SITE_CONFIRMED">Confirmed at Site</option>
                       <option value="IN_REPAIR">In Repair</option>
                       <option value="RETURNED_WORKSHOP">Completed</option>
                     </select>
@@ -1594,6 +1676,137 @@ export default function Dashboard({
             </div>
           )}
 
+          {/* SITE RECEIPT CONFIRMATION MODAL */}
+          {activeModal === "SITE_CONFIRM" && selectedRequest && canModify && (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
+              <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <CheckCircle className="w-5 h-5 text-teal-500" />
+                  Confirm Arrival at Site
+                </h3>
+                <button
+                  onClick={() => {
+                    setActiveModal(null);
+                    setSelectedRequest(null);
+                    setFilePreviews(null);
+                  }}
+                  className="text-slate-400 hover:text-white rounded-lg p-1 hover:bg-slate-850 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSiteConfirm} className="p-6 space-y-4">
+                <div className="bg-slate-950/50 p-3 rounded-xl border border-slate-850 text-xs space-y-1">
+                  <div>Machine/Tool: <strong className="text-white">{selectedRequest.itemName}</strong></div>
+                  {selectedRequest.machine && (
+                    <div>Unit: <strong className="text-blue-400 font-mono">{selectedRequest.machine.name} ({selectedRequest.machine.code})</strong></div>
+                  )}
+                  <div>MRN: <strong className="text-white">{selectedRequest.mrnNumber}</strong></div>
+                  {selectedRequest.transferNoteNo && (
+                    <div>Transfer Note: <strong className="text-white font-mono">{selectedRequest.transferNoteNo}</strong></div>
+                  )}
+                </div>
+
+                <div className="bg-teal-950/20 border border-teal-900/40 rounded-xl p-3 text-xs text-teal-400">
+                  <Info className="w-3.5 h-3.5 inline mr-1.5 shrink-0" />
+                  The site SK must attach mandatory photos and/or videos confirming the machine physically arrived on site.
+                </div>
+
+                {errorMsg && (
+                  <div className="bg-rose-955/30 border border-rose-900/50 p-3.5 rounded-xl text-rose-455 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4.5 h-4.5 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-350">Arrival Confirmation Date <span className="text-rose-500">*</span></label>
+                  <div className="relative">
+                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <input
+                      type="date"
+                      required
+                      value={siteConfirmData.siteConfirmedDate}
+                      onChange={(e) => setSiteConfirmData({ ...siteConfirmData, siteConfirmedDate: e.target.value })}
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-teal-500 transition text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-350">Site Confirmation Notes</label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Machine received in good condition, operator assigned, equipment checked..."
+                    value={siteConfirmData.siteConfirmNotes}
+                    onChange={(e) => setSiteConfirmData({ ...siteConfirmData, siteConfirmNotes: e.target.value })}
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-teal-500 transition text-white resize-none"
+                  />
+                </div>
+
+                {/* Mandatory photo/video upload */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-350">
+                    Site Arrival Photos & Videos <span className="text-rose-500">*</span>
+                    <span className="text-slate-500 font-normal ml-1">(mandatory proof)</span>
+                  </label>
+                  <div className="border-2 border-dashed border-teal-800/60 rounded-xl p-5 text-center hover:bg-teal-950/10 cursor-pointer relative transition">
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,video/*"
+                      onChange={handleFileChange}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <Camera className="w-9 h-9 text-teal-700 mx-auto mb-2" />
+                    <p className="text-xs text-teal-400 font-semibold">Tap to add photos / videos</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Images will be compressed automatically</p>
+                  </div>
+
+                  {filePreviews && (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
+                      {filePreviews.map((p, idx) => (
+                        <div key={idx} className="relative aspect-square border border-teal-900/40 rounded-lg overflow-hidden bg-slate-955">
+                          {p.type.startsWith("video/") ? (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-[10px]">
+                              <Video className="w-5 h-5 text-teal-500 mb-1" />
+                              <span className="truncate w-full px-1 text-center text-slate-400">{p.name}</span>
+                            </div>
+                          ) : (
+                            <img src={p.url} alt="preview" className="w-full h-full object-cover" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-3 pt-3 border-t border-slate-850">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveModal(null);
+                      setSelectedRequest(null);
+                      setFilePreviews(null);
+                    }}
+                    className="bg-slate-800 hover:bg-slate-750 px-4.5 py-2 rounded-xl text-sm font-semibold transition text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-500 disabled:bg-teal-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
+                  >
+                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {uploadStatus || "Confirm Arrival at Site"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
           {/* RETURN / REPAIR MODAL */}
           {activeModal === "RETURN" && selectedRequest && canModify && (
             <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
@@ -1907,13 +2120,52 @@ export default function Dashboard({
                     </div>
                   )}
 
-                  {/* Step 5: Returned from Site */}
+                  {/* Step 5: Site Confirmation */}
+                  {selectedRequest.siteConfirmedDate && (
+                    <div className="relative">
+                      <div className="absolute -left-[31px] top-1.5 bg-teal-500 w-4 h-4 rounded-full border-4 border-slate-900 ring-4 ring-teal-500/10"></div>
+                      <div>
+                        <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                          5. Confirmed Arrived at Site
+                          <span className="text-[10px] bg-slate-850 text-slate-400 font-bold px-2.5 py-0.5 rounded border border-slate-800 flex items-center gap-1 font-mono">
+                            {formatDateTime(selectedRequest.siteConfirmedDate)}
+                          </span>
+                        </h4>
+
+                        {selectedRequest.siteConfirmedBy && (
+                          <div className="text-[10px] text-slate-500 mt-0.5">
+                            Confirmed by <strong className="text-slate-400">@{selectedRequest.siteConfirmedBy}</strong>
+                          </div>
+                        )}
+
+                        {selectedRequest.siteConfirmNotes && (
+                          <p className="text-xs text-slate-300 mt-1.5 bg-slate-950/40 p-2 border border-slate-850 rounded-lg italic">
+                            "{selectedRequest.siteConfirmNotes}"
+                          </p>
+                        )}
+
+                        {/* Site Confirm Media */}
+                        {selectedRequest.mediaFiles.filter(m => m.phase === "SITE_CONFIRM").length > 0 && (
+                          <div className="mt-3 space-y-1">
+                            <span className="text-[10px] text-teal-600 font-bold uppercase tracking-wider">Site Arrival Proof (Photos & Videos):</span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {selectedRequest.mediaFiles.filter(m => m.phase === "SITE_CONFIRM").map((m) => (
+                                <MediaTile key={m.id} media={m} />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 6: Returned from Site */}
                   {selectedRequest.returnedDate && (
                     <div className="relative">
                       <div className="absolute -left-[31px] top-1.5 bg-indigo-500 w-4 h-4 rounded-full border-4 border-slate-900 ring-4 ring-indigo-500/10"></div>
                       <div>
                         <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                          5. Returned to Workshop / Repair
+                          6. Returned to Workshop / Repair
                           <span className="text-[10px] bg-slate-850 text-slate-400 font-bold px-2.5 py-0.5 rounded border border-slate-800 flex items-center gap-1 font-mono">
                             {formatDateTime(selectedRequest.returnedDate)}
                           </span>

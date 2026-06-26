@@ -64,7 +64,12 @@ model MachineRequest {
   dispatchNotes    String?
   dispatchedBy     String?
 
-  // 4. Return Phase (Project End / Repair Site)
+  // 4. Site Confirmation Phase (SK at site confirms arrival)
+  siteConfirmedDate DateTime?
+  siteConfirmNotes  String?
+  siteConfirmedBy   String?
+
+  // 5. Return Phase (Project End / Repair Site)
   returnedDate     DateTime?
   returnReason     String?      // "PROJECT_END" | "REPAIR" | "OTHER"
   returnNotes      String?

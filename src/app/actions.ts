@@ -603,6 +603,58 @@ export async function dispatchSiteAction(data: {
   }
 }
 
+export async function confirmSiteReceiptAction(data: {
+  id: string;
+  siteConfirmedDate: string;
+  siteConfirmNotes?: string;
+  mediaFiles: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
+}) {
+  try {
+    const session = await assertRole(["ADMIN", "SK"]);
+    const { id, siteConfirmedDate, siteConfirmNotes, mediaFiles } = data;
+
+    if (!siteConfirmedDate) {
+      return { error: "Confirmation date is required." };
+    }
+
+    if (!mediaFiles || mediaFiles.length === 0) {
+      return { error: "Site receipt confirmation requires uploading photos or videos as proof of arrival." };
+    }
+
+    const strictDate = parseDateWithCurrentTime(siteConfirmedDate);
+
+    await prisma.$transaction(async (tx: any) => {
+      await tx.machineRequest.update({
+        where: { id },
+        data: {
+          siteConfirmedDate: strictDate,
+          siteConfirmNotes: siteConfirmNotes?.trim() || null,
+          siteConfirmedBy: session.username,
+          status: "SITE_CONFIRMED",
+        },
+      });
+
+      await (tx.mediaFile as any).createMany({
+        data: mediaFiles.map((f) => ({
+          url: f.url,
+          type: f.type,
+          phase: "SITE_CONFIRM",
+          requestId: id,
+          thumbnailUrl: f.thumbnailUrl ?? null,
+          fileSize: f.fileSize ?? null,
+          originalSize: f.originalSize ?? null,
+        })),
+      });
+    });
+
+    revalidatePath("/");
+    return { success: true };
+  } catch (err: any) {
+    console.error("Site receipt confirmation error:", err);
+    return { error: err.message || "Failed to confirm site receipt." };
+  }
+}
+
 export async function returnWorkshopAction(data: {
   id: string;
   returnedDate: string;

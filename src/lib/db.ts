@@ -15,20 +15,40 @@ function runMigrations() {
     const db = new BetterSqlite3(resolvedPath);
     db.pragma("journal_mode = WAL");
 
-    const existing = (db.prepare("PRAGMA table_info(MediaFile)").all() as { name: string }[]).map(
+    const mediaFileCols = (db.prepare("PRAGMA table_info(MediaFile)").all() as { name: string }[]).map(
       (c) => c.name
     );
 
-    if (existing.length > 0) {
-      if (!existing.includes("thumbnailUrl")) {
+    if (mediaFileCols.length > 0) {
+      if (!mediaFileCols.includes("thumbnailUrl")) {
         db.exec("ALTER TABLE MediaFile ADD COLUMN thumbnailUrl TEXT");
       }
-      if (!existing.includes("fileSize")) {
+      if (!mediaFileCols.includes("fileSize")) {
         db.exec("ALTER TABLE MediaFile ADD COLUMN fileSize INTEGER");
       }
-      if (!existing.includes("originalSize")) {
+      if (!mediaFileCols.includes("originalSize")) {
         db.exec("ALTER TABLE MediaFile ADD COLUMN originalSize INTEGER");
       }
+    }
+
+    // MachineRequest new columns for site confirmation phase
+    try {
+      const requestCols = (db.prepare("PRAGMA table_info(MachineRequest)").all() as { name: string }[]).map(
+        (c) => c.name
+      );
+      if (requestCols.length > 0) {
+        if (!requestCols.includes("siteConfirmedDate")) {
+          db.exec("ALTER TABLE MachineRequest ADD COLUMN siteConfirmedDate DATETIME");
+        }
+        if (!requestCols.includes("siteConfirmNotes")) {
+          db.exec("ALTER TABLE MachineRequest ADD COLUMN siteConfirmNotes TEXT");
+        }
+        if (!requestCols.includes("siteConfirmedBy")) {
+          db.exec("ALTER TABLE MachineRequest ADD COLUMN siteConfirmedBy TEXT");
+        }
+      }
+    } catch {
+      // MachineRequest table may not exist yet on first run
     }
 
     db.close();
