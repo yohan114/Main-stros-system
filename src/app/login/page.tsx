@@ -103,12 +103,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Quick help */}
-          <div className="bg-slate-950/40 border border-slate-850/60 p-3.5 rounded-2xl text-[11px] text-slate-450 leading-relaxed space-y-1">
-            <div className="font-semibold text-slate-300">Default Seed Account:</div>
-            <div>Username: <code className="text-slate-200 bg-slate-900 px-1 py-0.5 rounded border border-slate-800">admin</code></div>
-            <div>Password: <code className="text-slate-200 bg-slate-900 px-1 py-0.5 rounded border border-slate-800">admin123</code></div>
-          </div>
         </div>
 
       </div>

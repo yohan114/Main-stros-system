@@ -8,13 +8,58 @@ import {
   MapPin, Clipboard, AlertCircle, Wrench, ChevronRight, Eye, RefreshCcw,
   LogOut, ShieldAlert, UserCheck, Shield, Users, Edit, Trash2, Box, Key
 } from "lucide-react";
-import { 
-  createRequestAction, approveRequestAction, receiveWorkshopAction, 
+import {
+  createRequestAction, approveRequestAction, receiveWorkshopAction,
   dispatchSiteAction, returnWorkshopAction, logoutAction,
-  editRequestAction, deleteRequestAction, changePasswordAction
+  editRequestAction, deleteRequestAction, changePasswordAction,
+  confirmSiteReceiptAction
 } from "./actions";
 import UserManagement from "./UserManagement";
 import InventoryPanel from "./InventoryPanel";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function MediaTile({ media }: { media: { id: string; url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null } }) {
+  const savedPct = media.originalSize && media.fileSize && media.originalSize > media.fileSize
+    ? Math.round((1 - media.fileSize / media.originalSize) * 100)
+    : null;
+
+  if (media.type === "VIDEO") {
+    return (
+      <div className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition">
+        <video src={media.url} controls className="w-full h-full object-cover" preload="metadata" />
+        {media.fileSize && (
+          <span className="absolute bottom-1 right-1 text-[8px] bg-black/60 text-slate-300 px-1 rounded">
+            {formatBytes(media.fileSize)}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const thumb = media.thumbnailUrl || media.url;
+  return (
+    <div className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition group">
+      <a href={media.url} target="_blank" rel="noopener noreferrer" className="block w-full h-full">
+        <img src={thumb} alt="Media" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
+      </a>
+      {savedPct !== null && savedPct > 0 && (
+        <span className="absolute top-1 left-1 text-[8px] bg-emerald-900/80 text-emerald-300 px-1 rounded font-bold">
+          -{savedPct}%
+        </span>
+      )}
+      {media.fileSize && (
+        <span className="absolute bottom-1 right-1 text-[8px] bg-black/60 text-slate-300 px-1 rounded">
+          {formatBytes(media.fileSize)}
+        </span>
+      )}
+    </div>
+  );
+}
 
 interface Site {
   id: string;
@@ -37,6 +82,9 @@ interface MediaFile {
   url: string;
   type: string;
   phase: string;
+  thumbnailUrl?: string | null;
+  fileSize?: number | null;
+  originalSize?: number | null;
   createdAt: Date;
 }
 
@@ -55,6 +103,9 @@ interface MachineRequest {
   sentSiteDate: string | Date | null;
   transferNoteNo: string | null;
   dispatchNotes: string | null;
+  siteConfirmedDate: string | Date | null;
+  siteConfirmNotes: string | null;
+  siteConfirmedBy: string | null;
   returnedDate: string | Date | null;
   returnReason: string | null;
   returnNotes: string | null;
@@ -97,9 +148,10 @@ export default function Dashboard({
   const [statusFilter, setStatusFilter] = useState("ALL");
   
   // Modals
-  const [activeModal, setActiveModal] = useState<"REQUEST" | "RECEIVE" | "DISPATCH" | "RETURN" | "TIMELINE" | "USER_MANAGEMENT" | "EDIT" | "CHANGE_PASSWORD" | null>(null);
+  const [activeModal, setActiveModal] = useState<"REQUEST" | "RECEIVE" | "DISPATCH" | "SITE_CONFIRM" | "RETURN" | "TIMELINE" | "USER_MANAGEMENT" | "EDIT" | "CHANGE_PASSWORD" | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<MachineRequest | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   // Change Password Form State
@@ -146,6 +198,12 @@ export default function Dashboard({
     siteId: ""
   });
 
+  // Site Confirmation State
+  const [siteConfirmData, setSiteConfirmData] = useState({
+    siteConfirmedDate: new Date().toLocaleDateString("en-CA"),
+    siteConfirmNotes: ""
+  });
+
   // Return from Site State
   const [returnData, setReturnData] = useState({
     returnedDate: new Date().toLocaleDateString("en-CA"),
@@ -188,12 +246,16 @@ export default function Dashboard({
     return matchesSearch && matchesStatus;
   });
 
-  // Sort Requests: IN_REPAIR or those with DAMAGED/BROKEN physical machines are bubbled to the top, then sorted by createdAt desc
+  // Sort Requests: IN_REPAIR or SENT_TO_SITE awaiting confirmation bubble to top
   const sortedRequests = [...filteredRequests].sort((a, b) => {
     const aDamaged = a.status === "IN_REPAIR" || (a.machine && (a.machine.condition === "DAMAGED" || a.machine.condition === "BROKEN"));
     const bDamaged = b.status === "IN_REPAIR" || (b.machine && (b.machine.condition === "DAMAGED" || b.machine.condition === "BROKEN"));
+    const aAwait = a.status === "SENT_TO_SITE";
+    const bAwait = b.status === "SENT_TO_SITE";
     if (aDamaged && !bDamaged) return -1;
     if (!aDamaged && bDamaged) return 1;
+    if (aAwait && !bAwait) return -1;
+    if (!aAwait && bAwait) return 1;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
 
@@ -203,7 +265,7 @@ export default function Dashboard({
     pending: requests.filter(r => r.status === "PENDING").length,
     approved: requests.filter(r => r.status === "APPROVED").length,
     workshop: requests.filter(r => r.status === "RECEIVED_WORKSHOP").length,
-    site: requests.filter(r => r.status === "SENT_TO_SITE").length,
+    site: requests.filter(r => r.status === "SENT_TO_SITE" || r.status === "SITE_CONFIRMED").length,
     repair: requests.filter(r => r.status === "IN_REPAIR").length,
     returned: requests.filter(r => r.status === "RETURNED_WORKSHOP").length,
   };
@@ -228,7 +290,9 @@ export default function Dashboard({
       case "RECEIVED_WORKSHOP":
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-900/50">At Workshop</span>;
       case "SENT_TO_SITE":
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/50">Active on Site</span>;
+        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-900/50">En Route to Site</span>;
+      case "SITE_CONFIRMED":
+        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-950/30 dark:text-teal-400 dark:border-teal-900/50">Confirmed at Site</span>;
       case "IN_REPAIR":
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/30 dark:text-rose-455 dark:border-rose-900/50">In Repair / Breakdown</span>;
       case "RETURNED_WORKSHOP":
@@ -270,10 +334,12 @@ export default function Dashboard({
     }
   };
 
-  // Upload
-  const uploadFiles = async (phase: string): Promise<{ url: string; type: string }[]> => {
+  // Upload with compression status
+  const uploadFiles = async (phase: string): Promise<{ url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[]> => {
     if (!selectedFiles || selectedFiles.length === 0) return [];
-    
+
+    setUploadStatus(`Compressing & uploading ${selectedFiles.length} file(s)...`);
+
     const formData = new FormData();
     formData.append("phase", phase);
     for (let i = 0; i < selectedFiles.length; i++) {
@@ -285,6 +351,7 @@ export default function Dashboard({
       body: formData,
     });
 
+    setUploadStatus("");
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.error || "Failed to upload files");
@@ -352,6 +419,7 @@ export default function Dashboard({
       }
     } catch (err: any) {
       setSubmitting(false);
+      setUploadStatus("");
       setErrorMsg(err.message || "Something went wrong during file uploads");
     }
   };
@@ -394,6 +462,7 @@ export default function Dashboard({
       }
     } catch (err: any) {
       setSubmitting(false);
+      setUploadStatus("");
       setErrorMsg(err.message || "Something went wrong during file uploads");
     }
   };
@@ -429,6 +498,48 @@ export default function Dashboard({
       }
     } catch (err: any) {
       setSubmitting(false);
+      setUploadStatus("");
+      setErrorMsg(err.message || "Something went wrong during file uploads");
+    }
+  };
+
+  const handleSiteConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRequest) return;
+    setSubmitting(true);
+    setErrorMsg("");
+
+    try {
+      const uploadedMedia = await uploadFiles("SITE_CONFIRM");
+
+      if (!uploadedMedia || uploadedMedia.length === 0) {
+        setErrorMsg("Please attach photos or videos as proof of site arrival.");
+        setSubmitting(false);
+        setUploadStatus("");
+        return;
+      }
+
+      const res = await confirmSiteReceiptAction({
+        id: selectedRequest.id,
+        siteConfirmedDate: siteConfirmData.siteConfirmedDate,
+        siteConfirmNotes: siteConfirmData.siteConfirmNotes,
+        mediaFiles: uploadedMedia
+      });
+
+      setSubmitting(false);
+      if (res.error) {
+        setErrorMsg(res.error);
+      } else {
+        setActiveModal(null);
+        setSelectedRequest(null);
+        setSiteConfirmData({ siteConfirmedDate: new Date().toLocaleDateString("en-CA"), siteConfirmNotes: "" });
+        setSelectedFiles(null);
+        setFilePreviews(null);
+        router.refresh();
+      }
+    } catch (err: any) {
+      setSubmitting(false);
+      setUploadStatus("");
       setErrorMsg(err.message || "Something went wrong during file uploads");
     }
   };
@@ -527,30 +638,30 @@ export default function Dashboard({
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
       
       {/* Header */}
-      <header className="sticky top-0 z-40 bg-slate-955/80 backdrop-blur-md border-b border-slate-800 px-6 py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        
+      <header className="sticky top-0 z-40 bg-slate-955/80 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2">
+
         {/* Logo */}
-        <div className="flex items-center gap-3">
-          <div className="bg-blue-600 p-2.5 rounded-xl shadow-lg shadow-blue-500/20 text-white shrink-0">
-            <ArrowRightLeft className="w-6 h-6 animate-pulse" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="bg-blue-600 p-2 sm:p-2.5 rounded-xl shadow-lg shadow-blue-500/20 text-white shrink-0">
+            <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />
           </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              Main Stores <span className="text-blue-500 text-xs px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/20">Asset Manager</span>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-white flex items-center gap-2 truncate">
+              Main Stores <span className="hidden sm:inline text-blue-500 text-xs px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/20 shrink-0">Asset Manager</span>
             </h1>
-            <p className="text-xs text-slate-400">Construction Machinery Requisitions & Sites Tracking</p>
+            <p className="text-[10px] sm:text-xs text-slate-400 hidden sm:block">Construction Machinery Requisitions & Sites Tracking</p>
           </div>
         </div>
 
-        {/* Action Panel / Profile */}
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
-          
-          {/* User badge */}
-          <div className="bg-slate-950/40 border border-slate-800 rounded-xl px-3 py-1.5 flex items-center gap-2 text-xs">
-            <div className="w-6 h-6 rounded-full bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-450 font-black uppercase">
+        {/* Action Panel */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+
+          {/* User badge — avatar only on mobile */}
+          <div className="bg-slate-950/40 border border-slate-800 rounded-xl px-2 sm:px-3 py-1.5 flex items-center gap-2 text-xs">
+            <div className="w-6 h-6 rounded-full bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-450 font-black uppercase shrink-0">
               {session.name.substring(0, 2)}
             </div>
-            <div className="text-left leading-none">
+            <div className="hidden sm:block text-left leading-none">
               <div className="font-bold text-white text-xs">{session.name}</div>
               <div className="text-[9px] text-slate-500 mt-0.5 flex items-center gap-1.5">
                 <span>@{session.username}</span>
@@ -559,63 +670,66 @@ export default function Dashboard({
             </div>
           </div>
 
-          {/* Refresh */}
-          <button 
-            onClick={() => router.refresh()} 
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition shrink-0"
+          {/* Refresh — icon only */}
+          <button
+            onClick={() => router.refresh()}
+            className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition"
             title="Refresh Data"
           >
-            <RefreshCcw className="w-4.5 h-4.5" />
+            <RefreshCcw className="w-4 h-4" />
           </button>
 
-          {/* Change Password Trigger */}
+          {/* Change Password — icon on mobile, icon+text on sm+ */}
           <button
             onClick={() => {
               setErrorMsg("");
               setChangePasswordData({ oldPassword: "", newPassword: "", confirmPassword: "" });
               setActiveModal("CHANGE_PASSWORD");
             }}
-            className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-3 py-2.5 rounded-xl text-xs font-semibold border border-slate-750 transition"
-            title="Change Your Password"
+            className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-2 sm:px-3 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-750 transition"
+            title="Change Password"
           >
-            <Key className="w-4 h-4 text-amber-500" />
-            <span>Change Password</span>
+            <Key className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="hidden sm:inline">Password</span>
           </button>
 
-          {/* Users Panel Trigger */}
+          {/* Users Panel — icon on mobile, icon+text on sm+ */}
           {isAdmin && (
             <button
               onClick={() => {
                 setErrorMsg("");
                 setActiveModal("USER_MANAGEMENT");
               }}
-              className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-3 py-2.5 rounded-xl text-xs font-semibold border border-slate-750 transition"
+              className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-2 sm:px-3 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-750 transition"
+              title="Users Panel"
             >
-              <Users className="w-4 h-4 text-blue-400" />
-              Users Panel
+              <Users className="w-4 h-4 text-blue-400 shrink-0" />
+              <span className="hidden sm:inline">Users</span>
             </button>
           )}
 
-          {/* Logout */}
+          {/* Logout — icon on mobile, icon+text on sm+ */}
           <button
             onClick={handleLogout}
-            className="flex items-center gap-1.5 bg-slate-800 hover:bg-rose-950/30 hover:text-rose-455 hover:border-rose-900/50 text-slate-350 px-3 py-2.5 rounded-xl text-xs font-semibold border border-slate-750 transition shrink-0"
+            className="flex items-center gap-1.5 bg-slate-800 hover:bg-rose-950/30 hover:text-rose-455 hover:border-rose-900/50 text-slate-350 px-2 sm:px-3 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-750 transition"
+            title="Logout"
           >
-            <LogOut className="w-4.5 h-4.5" />
-            Logout
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Logout</span>
           </button>
 
-          {/* New Request Button */}
+          {/* New Request — icon+text always, shorter on mobile */}
           {canModify && (
-            <button 
+            <button
               onClick={() => {
                 setErrorMsg("");
                 setActiveModal("REQUEST");
               }}
-              className="flex items-center gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-blue-500/15 transition-all transform hover:scale-[1.02] shrink-0"
+              className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold shadow-lg shadow-blue-500/15 transition-all shrink-0"
             >
-              <Plus className="w-4.5 h-4.5" />
-              New Request
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline sm:inline">New Request</span>
+              <span className="xs:hidden sm:hidden">New</span>
             </button>
           )}
 
@@ -624,7 +738,7 @@ export default function Dashboard({
       </header>
 
       {/* Tabs Selector */}
-      <section className="bg-slate-950/45 border-b border-slate-850 px-6 py-2 flex gap-4">
+      <section className="bg-slate-950/45 border-b border-slate-850 px-3 sm:px-6 py-1 flex gap-1 sm:gap-4 overflow-x-auto">
         <button
           onClick={() => setActiveTab("REQUESTS")}
           className={`px-4 py-2 text-xs font-bold transition-all relative ${
@@ -656,7 +770,7 @@ export default function Dashboard({
       </section>
 
       {/* Main Contents */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
         
         {activeTab === "REQUESTS" ? (
           <>
@@ -715,7 +829,7 @@ export default function Dashboard({
                   placeholder="Search by machine name, MRN, Transfer Note, or site..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-850 hover:border-slate-750 focus:border-blue-500 rounded-xl text-sm focus:outline-none transition text-white"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-850 hover:border-slate-750 focus:border-blue-500 rounded-xl text-base sm:text-sm focus:outline-none transition text-white"
                 />
               </div>
 
@@ -724,13 +838,14 @@ export default function Dashboard({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-slate-900 border border-slate-850 focus:border-blue-500 px-3 py-2.5 rounded-xl text-sm focus:outline-none transition w-full sm:w-48 text-slate-200"
+                  className="bg-slate-900 border border-slate-850 focus:border-blue-500 px-3 py-2.5 rounded-xl text-base sm:text-sm focus:outline-none transition w-full sm:w-48 text-slate-200"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="PENDING">Pending Approval</option>
                   <option value="APPROVED">Approved Requests</option>
                   <option value="RECEIVED_WORKSHOP">At Workshop</option>
-                  <option value="SENT_TO_SITE">Active on Site</option>
+                  <option value="SENT_TO_SITE">En Route to Site</option>
+                  <option value="SITE_CONFIRMED">Confirmed at Site</option>
                   <option value="IN_REPAIR">In Repair / Breakdown</option>
                   <option value="RETURNED_WORKSHOP">Project Completed</option>
                 </select>
@@ -751,6 +866,7 @@ export default function Dashboard({
                 sortedRequests.map((req) => {
                   const receiptImages = req.mediaFiles.filter(m => m.phase === "RECEIPT");
                   const dispatchImages = req.mediaFiles.filter(m => m.phase === "DISPATCH");
+                  const siteConfirmImages = req.mediaFiles.filter(m => m.phase === "SITE_CONFIRM");
                   const returnImages = req.mediaFiles.filter(m => m.phase === "RETURN");
                   
                   // Check if the assigned machine is broken/damaged, or if request status itself is IN_REPAIR
@@ -832,6 +948,11 @@ export default function Dashboard({
                           {dispatchImages.length > 0 && (
                             <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
                               {dispatchImages.length} Dispatch Media
+                            </span>
+                          )}
+                          {siteConfirmImages.length > 0 && (
+                            <span className="px-2 py-0.5 rounded bg-teal-950/40 border border-teal-900/40 text-teal-400">
+                              {siteConfirmImages.length} Site Arrival Proof
                             </span>
                           )}
                           {returnImages.length > 0 && (
@@ -925,8 +1046,25 @@ export default function Dashboard({
                             </button>
                           )}
 
-                          {/* Return: ADMIN or SK */}
+                          {/* Site Confirm: ADMIN or SK (after dispatch) */}
                           {req.status === "SENT_TO_SITE" && canModify && (
+                            <button
+                              onClick={() => {
+                                setErrorMsg("");
+                                setSelectedRequest(req);
+                                setSiteConfirmData({ siteConfirmedDate: new Date().toLocaleDateString("en-CA"), siteConfirmNotes: "" });
+                                setFilePreviews(null);
+                                setSelectedFiles(null);
+                                setActiveModal("SITE_CONFIRM");
+                              }}
+                              className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition animate-pulse"
+                            >
+                              Confirm at Site
+                            </button>
+                          )}
+
+                          {/* Return: ADMIN or SK (after site confirmation) */}
+                          {req.status === "SITE_CONFIRMED" && canModify && (
                             <button
                               onClick={() => {
                                 setErrorMsg("");
@@ -976,7 +1114,7 @@ export default function Dashboard({
 
       {/* MODALS CONTAINER */}
       {activeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-955/80 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-955/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
           
           {/* USER MANAGEMENT MODAL */}
           {activeModal === "USER_MANAGEMENT" && isAdmin && (
@@ -988,7 +1126,7 @@ export default function Dashboard({
 
           {/* REQUEST MODAL */}
           {activeModal === "REQUEST" && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <Plus className="w-5 h-5 text-blue-500" />
@@ -1019,7 +1157,7 @@ export default function Dashboard({
                       placeholder="e.g. MRN-55610"
                       value={newRequest.mrnNumber}
                       onChange={(e) => setNewRequest({ ...newRequest, mrnNumber: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
 
@@ -1031,7 +1169,7 @@ export default function Dashboard({
                       min={1}
                       value={newRequest.quantity}
                       onChange={(e) => setNewRequest({ ...newRequest, quantity: parseInt(e.target.value) || 1 })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1044,7 +1182,7 @@ export default function Dashboard({
                     placeholder="e.g. SANY SY215 Excavator, Torque Wrench 1/2"
                     value={newRequest.itemName}
                     onChange={(e) => setNewRequest({ ...newRequest, itemName: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -1054,7 +1192,7 @@ export default function Dashboard({
                     required
                     value={newRequest.targetSite}
                     onChange={(e) => setNewRequest({ ...newRequest, targetSite: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
                   >
                     <option value="">Select target project / site...</option>
                     {sites.map(s => (
@@ -1070,7 +1208,7 @@ export default function Dashboard({
                     placeholder="Provide details on where the machine will be deployed..."
                     value={newRequest.purpose}
                     onChange={(e) => setNewRequest({ ...newRequest, purpose: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1097,7 +1235,7 @@ export default function Dashboard({
 
           {/* EDIT REQUEST MODAL (ADMIN ONLY) */}
           {activeModal === "EDIT" && isAdmin && selectedRequest && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <Edit className="w-5 h-5 text-blue-550" />
@@ -1130,7 +1268,7 @@ export default function Dashboard({
                       required
                       value={editFormData.mrnNumber}
                       onChange={(e) => setEditFormData({ ...editFormData, mrnNumber: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
 
@@ -1142,7 +1280,7 @@ export default function Dashboard({
                       min={1}
                       value={editFormData.quantity}
                       onChange={(e) => setEditFormData({ ...editFormData, quantity: parseInt(e.target.value) || 1 })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1154,7 +1292,7 @@ export default function Dashboard({
                     required
                     value={editFormData.itemName}
                     onChange={(e) => setEditFormData({ ...editFormData, itemName: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -1179,7 +1317,7 @@ export default function Dashboard({
                     rows={3}
                     value={editFormData.purpose}
                     onChange={(e) => setEditFormData({ ...editFormData, purpose: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1189,7 +1327,7 @@ export default function Dashboard({
                     <select
                       value={editFormData.machineId}
                       onChange={(e) => setEditFormData({ ...editFormData, machineId: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="">No unit assigned</option>
                       {machines.map(m => (
@@ -1203,12 +1341,13 @@ export default function Dashboard({
                     <select
                       value={editFormData.status}
                       onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="PENDING">Pending Approval</option>
                       <option value="APPROVED">Approved</option>
                       <option value="RECEIVED_WORKSHOP">At Workshop</option>
-                      <option value="SENT_TO_SITE">Sent to Site</option>
+                      <option value="SENT_TO_SITE">En Route to Site</option>
+                      <option value="SITE_CONFIRMED">Confirmed at Site</option>
                       <option value="IN_REPAIR">In Repair</option>
                       <option value="RETURNED_WORKSHOP">Completed</option>
                     </select>
@@ -1241,7 +1380,7 @@ export default function Dashboard({
 
           {/* RECEIVE AT WORKSHOP MODAL */}
           {activeModal === "RECEIVE" && selectedRequest && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <PackageOpen className="w-5 h-5 text-emerald-500" />
@@ -1282,7 +1421,7 @@ export default function Dashboard({
                       required
                       value={receiptData.receivedDate}
                       onChange={(e) => setReceiptData({ ...receiptData, receivedDate: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1294,7 +1433,7 @@ export default function Dashboard({
                     <select
                       value={receiptData.machineId}
                       onChange={(e) => setReceiptData({ ...receiptData, machineId: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="">No unit linked</option>
                       {/* Only list units in workshop or currently linked to this request */}
@@ -1309,7 +1448,7 @@ export default function Dashboard({
                     <select
                       value={receiptData.condition}
                       onChange={(e) => setReceiptData({ ...receiptData, condition: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="GOOD">Operational (Good)</option>
                       <option value="DAMAGED">Damaged</option>
@@ -1325,7 +1464,7 @@ export default function Dashboard({
                     placeholder="Log condition, serial numbers, operational status..."
                     value={receiptData.receiptNotes}
                     onChange={(e) => setReceiptData({ ...receiptData, receiptNotes: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1345,7 +1484,7 @@ export default function Dashboard({
                   </div>
 
                   {filePreviews && (
-                    <div className="grid grid-cols-4 gap-2 mt-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
                       {filePreviews.map((p, idx) => (
                         <div key={idx} className="relative aspect-square border border-slate-800 rounded-lg overflow-hidden bg-slate-955">
                           {p.type.startsWith("video/") ? (
@@ -1380,7 +1519,7 @@ export default function Dashboard({
                     className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Confirm Receipt
+                    {uploadStatus || "Confirm Receipt"}
                   </button>
                 </div>
               </form>
@@ -1389,7 +1528,7 @@ export default function Dashboard({
 
           {/* DISPATCH TO SITE MODAL */}
           {activeModal === "DISPATCH" && selectedRequest && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <ArrowRightLeft className="w-5 h-5 text-blue-500" />
@@ -1434,7 +1573,7 @@ export default function Dashboard({
                         required
                         value={dispatchData.sentSiteDate}
                         onChange={(e) => setDispatchData({ ...dispatchData, sentSiteDate: e.target.value })}
-                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                       />
                     </div>
                   </div>
@@ -1447,7 +1586,7 @@ export default function Dashboard({
                       placeholder="e.g. TN-8854"
                       value={dispatchData.transferNoteNo}
                       onChange={(e) => setDispatchData({ ...dispatchData, transferNoteNo: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1474,7 +1613,7 @@ export default function Dashboard({
                     placeholder="Log delivery details, vehicle numbers, remarks..."
                     value={dispatchData.dispatchNotes}
                     onChange={(e) => setDispatchData({ ...dispatchData, dispatchNotes: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1495,7 +1634,7 @@ export default function Dashboard({
                   </div>
 
                   {filePreviews && (
-                    <div className="grid grid-cols-4 gap-2 mt-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
                       {filePreviews.map((p, idx) => (
                         <div key={idx} className="relative aspect-square border border-slate-800 rounded-lg overflow-hidden bg-slate-955">
                           {p.type.startsWith("video/") ? (
@@ -1530,7 +1669,138 @@ export default function Dashboard({
                     className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Confirm Dispatch
+                    {uploadStatus || "Confirm Dispatch"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* SITE RECEIPT CONFIRMATION MODAL */}
+          {activeModal === "SITE_CONFIRM" && selectedRequest && canModify && (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
+              <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <CheckCircle className="w-5 h-5 text-teal-500" />
+                  Confirm Arrival at Site
+                </h3>
+                <button
+                  onClick={() => {
+                    setActiveModal(null);
+                    setSelectedRequest(null);
+                    setFilePreviews(null);
+                  }}
+                  className="text-slate-400 hover:text-white rounded-lg p-1 hover:bg-slate-850 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSiteConfirm} className="p-6 space-y-4">
+                <div className="bg-slate-950/50 p-3 rounded-xl border border-slate-850 text-xs space-y-1">
+                  <div>Machine/Tool: <strong className="text-white">{selectedRequest.itemName}</strong></div>
+                  {selectedRequest.machine && (
+                    <div>Unit: <strong className="text-blue-400 font-mono">{selectedRequest.machine.name} ({selectedRequest.machine.code})</strong></div>
+                  )}
+                  <div>MRN: <strong className="text-white">{selectedRequest.mrnNumber}</strong></div>
+                  {selectedRequest.transferNoteNo && (
+                    <div>Transfer Note: <strong className="text-white font-mono">{selectedRequest.transferNoteNo}</strong></div>
+                  )}
+                </div>
+
+                <div className="bg-teal-950/20 border border-teal-900/40 rounded-xl p-3 text-xs text-teal-400">
+                  <Info className="w-3.5 h-3.5 inline mr-1.5 shrink-0" />
+                  The site SK must attach mandatory photos and/or videos confirming the machine physically arrived on site.
+                </div>
+
+                {errorMsg && (
+                  <div className="bg-rose-955/30 border border-rose-900/50 p-3.5 rounded-xl text-rose-455 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4.5 h-4.5 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-350">Arrival Confirmation Date <span className="text-rose-500">*</span></label>
+                  <div className="relative">
+                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <input
+                      type="date"
+                      required
+                      value={siteConfirmData.siteConfirmedDate}
+                      onChange={(e) => setSiteConfirmData({ ...siteConfirmData, siteConfirmedDate: e.target.value })}
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-teal-500 transition text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-350">Site Confirmation Notes</label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Machine received in good condition, operator assigned, equipment checked..."
+                    value={siteConfirmData.siteConfirmNotes}
+                    onChange={(e) => setSiteConfirmData({ ...siteConfirmData, siteConfirmNotes: e.target.value })}
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-teal-500 transition text-white resize-none"
+                  />
+                </div>
+
+                {/* Mandatory photo/video upload */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-350">
+                    Site Arrival Photos & Videos <span className="text-rose-500">*</span>
+                    <span className="text-slate-500 font-normal ml-1">(mandatory proof)</span>
+                  </label>
+                  <div className="border-2 border-dashed border-teal-800/60 rounded-xl p-5 text-center hover:bg-teal-950/10 cursor-pointer relative transition">
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,video/*"
+                      onChange={handleFileChange}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                    <Camera className="w-9 h-9 text-teal-700 mx-auto mb-2" />
+                    <p className="text-xs text-teal-400 font-semibold">Tap to add photos / videos</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">Images will be compressed automatically</p>
+                  </div>
+
+                  {filePreviews && (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
+                      {filePreviews.map((p, idx) => (
+                        <div key={idx} className="relative aspect-square border border-teal-900/40 rounded-lg overflow-hidden bg-slate-955">
+                          {p.type.startsWith("video/") ? (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-[10px]">
+                              <Video className="w-5 h-5 text-teal-500 mb-1" />
+                              <span className="truncate w-full px-1 text-center text-slate-400">{p.name}</span>
+                            </div>
+                          ) : (
+                            <img src={p.url} alt="preview" className="w-full h-full object-cover" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-3 pt-3 border-t border-slate-850">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveModal(null);
+                      setSelectedRequest(null);
+                      setFilePreviews(null);
+                    }}
+                    className="bg-slate-800 hover:bg-slate-750 px-4.5 py-2 rounded-xl text-sm font-semibold transition text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex items-center justify-center gap-2 bg-teal-600 hover:bg-teal-500 disabled:bg-teal-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
+                  >
+                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {uploadStatus || "Confirm Arrival at Site"}
                   </button>
                 </div>
               </form>
@@ -1539,7 +1809,7 @@ export default function Dashboard({
 
           {/* RETURN / REPAIR MODAL */}
           {activeModal === "RETURN" && selectedRequest && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <ArrowRightLeft className="w-5 h-5 text-indigo-500 animate-spin-slow" />
@@ -1583,7 +1853,7 @@ export default function Dashboard({
                         required
                         value={returnData.returnedDate}
                         onChange={(e) => setReturnData({ ...returnData, returnedDate: e.target.value })}
-                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                       />
                     </div>
                   </div>
@@ -1593,7 +1863,7 @@ export default function Dashboard({
                     <select
                       value={returnData.returnReason}
                       onChange={(e) => setReturnData({ ...returnData, returnReason: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
                     >
                       <option value="PROJECT_END">Project Ended / Works Completed</option>
                       <option value="REPAIR">Machine Breakdown / Repair Needed</option>
@@ -1608,7 +1878,7 @@ export default function Dashboard({
                   <select
                     value={returnData.condition}
                     onChange={(e) => setReturnData({ ...returnData, condition: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
                   >
                     <option value="GOOD">Operational (Good)</option>
                     <option value="DAMAGED">Damaged / Needs Servicing</option>
@@ -1623,7 +1893,7 @@ export default function Dashboard({
                     placeholder="Log details on damage, parts breakdown, or general remarks..."
                     value={returnData.returnNotes}
                     onChange={(e) => setReturnData({ ...returnData, returnNotes: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1643,7 +1913,7 @@ export default function Dashboard({
                   </div>
 
                   {filePreviews && (
-                    <div className="grid grid-cols-4 gap-2 mt-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
                       {filePreviews.map((p, idx) => (
                         <div key={idx} className="relative aspect-square border border-slate-800 rounded-lg overflow-hidden bg-slate-955">
                           {p.type.startsWith("video/") ? (
@@ -1678,7 +1948,7 @@ export default function Dashboard({
                     className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Confirm Return
+                    {uploadStatus || "Confirm Return"}
                   </button>
                 </div>
               </form>
@@ -1687,7 +1957,7 @@ export default function Dashboard({
 
           {/* TIMELINE VIEW MODAL (WITH STRICT TIMESTAMP LOGGING) */}
           {activeModal === "TIMELINE" && selectedRequest && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <div className="space-y-0.5">
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -1793,15 +2063,7 @@ export default function Dashboard({
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Receipt Photos & Videos:</span>
                             <div className="grid grid-cols-3 gap-2">
                               {selectedRequest.mediaFiles.filter(m => m.phase === "RECEIPT").map((m) => (
-                                <div key={m.id} className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition">
-                                  {m.type === "VIDEO" ? (
-                                    <video src={m.url} controls className="w-full h-full object-cover" />
-                                  ) : (
-                                    <a href={m.url} target="_blank" rel="noopener noreferrer">
-                                      <img src={m.url} alt="Receipt Media" className="w-full h-full object-cover cursor-zoom-in" />
-                                    </a>
-                                  )}
-                                </div>
+                                <MediaTile key={m.id} media={m} />
                               ))}
                             </div>
                           </div>
@@ -1849,11 +2111,7 @@ export default function Dashboard({
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Dispatch Photos:</span>
                             <div className="grid grid-cols-3 gap-2">
                               {selectedRequest.mediaFiles.filter(m => m.phase === "DISPATCH").map((m) => (
-                                <div key={m.id} className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955">
-                                  <a href={m.url} target="_blank" rel="noopener noreferrer">
-                                    <img src={m.url} alt="Dispatch Media" className="w-full h-full object-cover cursor-zoom-in" />
-                                  </a>
-                                </div>
+                                <MediaTile key={m.id} media={m} />
                               ))}
                             </div>
                           </div>
@@ -1862,13 +2120,52 @@ export default function Dashboard({
                     </div>
                   )}
 
-                  {/* Step 5: Returned from Site */}
+                  {/* Step 5: Site Confirmation */}
+                  {selectedRequest.siteConfirmedDate && (
+                    <div className="relative">
+                      <div className="absolute -left-[31px] top-1.5 bg-teal-500 w-4 h-4 rounded-full border-4 border-slate-900 ring-4 ring-teal-500/10"></div>
+                      <div>
+                        <h4 className="font-bold text-white text-sm flex items-center gap-2">
+                          5. Confirmed Arrived at Site
+                          <span className="text-[10px] bg-slate-850 text-slate-400 font-bold px-2.5 py-0.5 rounded border border-slate-800 flex items-center gap-1 font-mono">
+                            {formatDateTime(selectedRequest.siteConfirmedDate)}
+                          </span>
+                        </h4>
+
+                        {selectedRequest.siteConfirmedBy && (
+                          <div className="text-[10px] text-slate-500 mt-0.5">
+                            Confirmed by <strong className="text-slate-400">@{selectedRequest.siteConfirmedBy}</strong>
+                          </div>
+                        )}
+
+                        {selectedRequest.siteConfirmNotes && (
+                          <p className="text-xs text-slate-300 mt-1.5 bg-slate-950/40 p-2 border border-slate-850 rounded-lg italic">
+                            "{selectedRequest.siteConfirmNotes}"
+                          </p>
+                        )}
+
+                        {/* Site Confirm Media */}
+                        {selectedRequest.mediaFiles.filter(m => m.phase === "SITE_CONFIRM").length > 0 && (
+                          <div className="mt-3 space-y-1">
+                            <span className="text-[10px] text-teal-600 font-bold uppercase tracking-wider">Site Arrival Proof (Photos & Videos):</span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {selectedRequest.mediaFiles.filter(m => m.phase === "SITE_CONFIRM").map((m) => (
+                                <MediaTile key={m.id} media={m} />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 6: Returned from Site */}
                   {selectedRequest.returnedDate && (
                     <div className="relative">
                       <div className="absolute -left-[31px] top-1.5 bg-indigo-500 w-4 h-4 rounded-full border-4 border-slate-900 ring-4 ring-indigo-500/10"></div>
                       <div>
                         <h4 className="font-bold text-white text-sm flex items-center gap-2">
-                          5. Returned to Workshop / Repair
+                          6. Returned to Workshop / Repair
                           <span className="text-[10px] bg-slate-850 text-slate-400 font-bold px-2.5 py-0.5 rounded border border-slate-800 flex items-center gap-1 font-mono">
                             {formatDateTime(selectedRequest.returnedDate)}
                           </span>
@@ -1902,15 +2199,7 @@ export default function Dashboard({
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Return Photos & Videos:</span>
                             <div className="grid grid-cols-3 gap-2">
                               {selectedRequest.mediaFiles.filter(m => m.phase === "RETURN").map((m) => (
-                                <div key={m.id} className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition">
-                                  {m.type === "VIDEO" ? (
-                                    <video src={m.url} controls className="w-full h-full object-cover" />
-                                  ) : (
-                                    <a href={m.url} target="_blank" rel="noopener noreferrer">
-                                      <img src={m.url} alt="Return Media" className="w-full h-full object-cover cursor-zoom-in" />
-                                    </a>
-                                  )}
-                                </div>
+                                <MediaTile key={m.id} media={m} />
                               ))}
                             </div>
                           </div>
@@ -1939,7 +2228,7 @@ export default function Dashboard({
 
           {/* STANDARD CHANGE PASSWORD MODAL */}
           {activeModal === "CHANGE_PASSWORD" && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <Key className="w-5 h-5 text-amber-500" />
@@ -1972,7 +2261,7 @@ export default function Dashboard({
                     placeholder="Enter current password"
                     value={changePasswordData.oldPassword}
                     onChange={(e) => setChangePasswordData({ ...changePasswordData, oldPassword: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -1984,7 +2273,7 @@ export default function Dashboard({
                     placeholder="Enter new password"
                     value={changePasswordData.newPassword}
                     onChange={(e) => setChangePasswordData({ ...changePasswordData, newPassword: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -1996,7 +2285,7 @@ export default function Dashboard({
                     placeholder="Confirm new password"
                     value={changePasswordData.confirmPassword}
                     onChange={(e) => setChangePasswordData({ ...changePasswordData, confirmPassword: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -2065,7 +2354,7 @@ export default function Dashboard({
                   placeholder="Enter current password"
                   value={changePasswordData.oldPassword}
                   onChange={(e) => setChangePasswordData({ ...changePasswordData, oldPassword: e.target.value })}
-                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                 />
               </div>
 
@@ -2077,7 +2366,7 @@ export default function Dashboard({
                   placeholder="Enter new password"
                   value={changePasswordData.newPassword}
                   onChange={(e) => setChangePasswordData({ ...changePasswordData, newPassword: e.target.value })}
-                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                 />
               </div>
 
@@ -2089,7 +2378,7 @@ export default function Dashboard({
                   placeholder="Confirm new password"
                   value={changePasswordData.confirmPassword}
                   onChange={(e) => setChangePasswordData({ ...changePasswordData, confirmPassword: e.target.value })}
-                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                 />
               </div>
 

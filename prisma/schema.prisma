@@ -64,7 +64,12 @@ model MachineRequest {
   dispatchNotes    String?
   dispatchedBy     String?
 
-  // 4. Return Phase (Project End / Repair Site)
+  // 4. Site Confirmation Phase (SK at site confirms arrival)
+  siteConfirmedDate DateTime?
+  siteConfirmNotes  String?
+  siteConfirmedBy   String?
+
+  // 5. Return Phase (Project End / Repair Site)
   returnedDate     DateTime?
   returnReason     String?      // "PROJECT_END" | "REPAIR" | "OTHER"
   returnNotes      String?
@@ -82,6 +87,9 @@ model MediaFile {
   url              String          // Relative path like /uploads/filename.ext
   type             String          // "IMAGE" | "VIDEO"
   phase            String          // "RECEIPT" | "DISPATCH" | "RETURN" | "MACHINE_REGISTER" | "MACHINE_ASSIGN"
+  thumbnailUrl     String?         // Path to compressed thumbnail (images only)
+  fileSize         Int?            // Compressed file size in bytes
+  originalSize     Int?            // Original file size before compression
   createdAt        DateTime        @default(now())
 
   requestId        String?

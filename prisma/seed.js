@@ -26,7 +26,7 @@ async function main() {
 
   // 1. Seed System Admin
   const adminUsername = "admin";
-  const adminPassword = "admin123";
+  const adminPassword = "password";
   const adminHash = hashPassword(adminPassword);
 
   const existingAdmin = await prisma.user.findUnique({
@@ -37,12 +37,13 @@ async function main() {
     await prisma.user.create({
       data: {
         username: adminUsername,
-        name: "System Admin",
+        name: "admin",
         passwordHash: adminHash,
-        role: "ADMIN"
+        role: "ADMIN",
+        mustChangePassword: false,
       }
     });
-    console.log(`Created default admin user: '${adminUsername}' with password '${adminPassword}'`);
+    console.log(`Created admin user: '${adminUsername}'`);
   }
 
   // 2. Seed Head Office

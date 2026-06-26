@@ -15,6 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Main Stores - Machine & Tool Request System",
   description: "Smart management and lifecycle tracking for machines, tools, MRN, and Transfer Notes",
+  viewport: "width=device-width, initial-scale=1, maximum-scale=1",
 };
 
 export default function RootLayout({

@@ -290,7 +290,7 @@ export async function createMachineAction(data: {
   code: string;
   condition: string;
   siteId?: string | null;
-  mediaFiles?: { url: string; type: string }[];
+  mediaFiles?: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
 }) {
   try {
     await assertRole(["ADMIN", "SK"]);
@@ -304,7 +304,7 @@ export async function createMachineAction(data: {
       return { error: "Assigning the machine to a site requires uploading images or videos." };
     }
 
-    const machine = await prisma.$transaction(async (tx) => {
+    const machine = await prisma.$transaction(async (tx: any) => {
       const mach = await tx.machine.create({
         data: {
           name: name.trim(),
@@ -316,12 +316,15 @@ export async function createMachineAction(data: {
       });
 
       if (mediaFiles && mediaFiles.length > 0) {
-        await tx.mediaFile.createMany({
+        await (tx.mediaFile as any).createMany({
           data: mediaFiles.map((f) => ({
             url: f.url,
             type: f.type,
             phase: "MACHINE_REGISTER",
             machineId: mach.id,
+            thumbnailUrl: f.thumbnailUrl ?? null,
+            fileSize: f.fileSize ?? null,
+            originalSize: f.originalSize ?? null,
           })),
         });
       }
@@ -344,7 +347,7 @@ export async function updateMachineAction(
     condition?: string;
     siteId?: string | null;
     status?: string;
-    mediaFiles?: { url: string; type: string }[];
+    mediaFiles?: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
   }
 ) {
   try {
@@ -355,7 +358,7 @@ export async function updateMachineAction(
       return { error: "Assigning the machine to a site requires uploading images or videos." };
     }
 
-    const machine = await prisma.$transaction(async (tx) => {
+    const machine = await prisma.$transaction(async (tx: any) => {
       const updateData: any = {};
       if (name !== undefined) updateData.name = name.trim();
       if (code !== undefined) updateData.code = code.trim();
@@ -369,12 +372,15 @@ export async function updateMachineAction(
       });
 
       if (mediaFiles && mediaFiles.length > 0) {
-        await tx.mediaFile.createMany({
+        await (tx.mediaFile as any).createMany({
           data: mediaFiles.map((f) => ({
             url: f.url,
             type: f.type,
             phase: "MACHINE_ASSIGN",
             machineId: id,
+            thumbnailUrl: f.thumbnailUrl ?? null,
+            fileSize: f.fileSize ?? null,
+            originalSize: f.originalSize ?? null,
           })),
         });
       }
@@ -460,9 +466,9 @@ export async function receiveWorkshopAction(data: {
   id: string;
   receivedDate: string;
   receiptNotes?: string;
-  machineId?: string | null; // Physical machine allocation
-  condition?: string;       // Dynamic condition check during receive
-  mediaFiles: { url: string; type: string }[];
+  machineId?: string | null;
+  condition?: string;
+  mediaFiles: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
 }) {
   try {
     const session = await assertRole(["ADMIN", "SK"]);
@@ -501,12 +507,15 @@ export async function receiveWorkshopAction(data: {
 
       // 3. Create associated media files
       if (mediaFiles && mediaFiles.length > 0) {
-        await tx.mediaFile.createMany({
+        await (tx.mediaFile as any).createMany({
           data: mediaFiles.map((f) => ({
             url: f.url,
             type: f.type,
             phase: "RECEIPT",
             requestId: id,
+            thumbnailUrl: f.thumbnailUrl ?? null,
+            fileSize: f.fileSize ?? null,
+            originalSize: f.originalSize ?? null,
           })),
         });
       }
@@ -525,8 +534,8 @@ export async function dispatchSiteAction(data: {
   sentSiteDate: string;
   transferNoteNo: string;
   dispatchNotes?: string;
-  siteId?: string | null;  // Allocating to a structured Site
-  mediaFiles: { url: string; type: string }[];
+  siteId?: string | null;
+  mediaFiles: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
 }) {
   try {
     const session = await assertRole(["ADMIN", "SK"]);
@@ -572,12 +581,15 @@ export async function dispatchSiteAction(data: {
 
       // 3. Create associated media files
       if (mediaFiles && mediaFiles.length > 0) {
-        await tx.mediaFile.createMany({
+        await (tx.mediaFile as any).createMany({
           data: mediaFiles.map((f) => ({
             url: f.url,
             type: f.type,
             phase: "DISPATCH",
             requestId: id,
+            thumbnailUrl: f.thumbnailUrl ?? null,
+            fileSize: f.fileSize ?? null,
+            originalSize: f.originalSize ?? null,
           })),
         });
       }
@@ -591,13 +603,65 @@ export async function dispatchSiteAction(data: {
   }
 }
 
+export async function confirmSiteReceiptAction(data: {
+  id: string;
+  siteConfirmedDate: string;
+  siteConfirmNotes?: string;
+  mediaFiles: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
+}) {
+  try {
+    const session = await assertRole(["ADMIN", "SK"]);
+    const { id, siteConfirmedDate, siteConfirmNotes, mediaFiles } = data;
+
+    if (!siteConfirmedDate) {
+      return { error: "Confirmation date is required." };
+    }
+
+    if (!mediaFiles || mediaFiles.length === 0) {
+      return { error: "Site receipt confirmation requires uploading photos or videos as proof of arrival." };
+    }
+
+    const strictDate = parseDateWithCurrentTime(siteConfirmedDate);
+
+    await prisma.$transaction(async (tx: any) => {
+      await tx.machineRequest.update({
+        where: { id },
+        data: {
+          siteConfirmedDate: strictDate,
+          siteConfirmNotes: siteConfirmNotes?.trim() || null,
+          siteConfirmedBy: session.username,
+          status: "SITE_CONFIRMED",
+        },
+      });
+
+      await (tx.mediaFile as any).createMany({
+        data: mediaFiles.map((f) => ({
+          url: f.url,
+          type: f.type,
+          phase: "SITE_CONFIRM",
+          requestId: id,
+          thumbnailUrl: f.thumbnailUrl ?? null,
+          fileSize: f.fileSize ?? null,
+          originalSize: f.originalSize ?? null,
+        })),
+      });
+    });
+
+    revalidatePath("/");
+    return { success: true };
+  } catch (err: any) {
+    console.error("Site receipt confirmation error:", err);
+    return { error: err.message || "Failed to confirm site receipt." };
+  }
+}
+
 export async function returnWorkshopAction(data: {
   id: string;
   returnedDate: string;
-  returnReason: string; // "PROJECT_END" | "REPAIR" | "OTHER"
-  condition?: string;   // Dynamic return condition: e.g. "DAMAGED" or "BROKEN"
+  returnReason: string;
+  condition?: string;
   returnNotes?: string;
-  mediaFiles: { url: string; type: string }[];
+  mediaFiles: { url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[];
 }) {
   try {
     const session = await assertRole(["ADMIN", "SK"]);
@@ -643,12 +707,15 @@ export async function returnWorkshopAction(data: {
 
       // 3. Create associated media files
       if (mediaFiles && mediaFiles.length > 0) {
-        await tx.mediaFile.createMany({
+        await (tx.mediaFile as any).createMany({
           data: mediaFiles.map((f) => ({
             url: f.url,
             type: f.type,
             phase: "RETURN",
             requestId: id,
+            thumbnailUrl: f.thumbnailUrl ?? null,
+            fileSize: f.fileSize ?? null,
+            originalSize: f.originalSize ?? null,
           })),
         });
       }
