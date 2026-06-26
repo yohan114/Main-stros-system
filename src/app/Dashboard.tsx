@@ -581,30 +581,30 @@ export default function Dashboard({
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
       
       {/* Header */}
-      <header className="sticky top-0 z-40 bg-slate-955/80 backdrop-blur-md border-b border-slate-800 px-6 py-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        
+      <header className="sticky top-0 z-40 bg-slate-955/80 backdrop-blur-md border-b border-slate-800 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2">
+
         {/* Logo */}
-        <div className="flex items-center gap-3">
-          <div className="bg-blue-600 p-2.5 rounded-xl shadow-lg shadow-blue-500/20 text-white shrink-0">
-            <ArrowRightLeft className="w-6 h-6 animate-pulse" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="bg-blue-600 p-2 sm:p-2.5 rounded-xl shadow-lg shadow-blue-500/20 text-white shrink-0">
+            <ArrowRightLeft className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />
           </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              Main Stores <span className="text-blue-500 text-xs px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/20">Asset Manager</span>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-white flex items-center gap-2 truncate">
+              Main Stores <span className="hidden sm:inline text-blue-500 text-xs px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/20 shrink-0">Asset Manager</span>
             </h1>
-            <p className="text-xs text-slate-400">Construction Machinery Requisitions & Sites Tracking</p>
+            <p className="text-[10px] sm:text-xs text-slate-400 hidden sm:block">Construction Machinery Requisitions & Sites Tracking</p>
           </div>
         </div>
 
-        {/* Action Panel / Profile */}
-        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
-          
-          {/* User badge */}
-          <div className="bg-slate-950/40 border border-slate-800 rounded-xl px-3 py-1.5 flex items-center gap-2 text-xs">
-            <div className="w-6 h-6 rounded-full bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-450 font-black uppercase">
+        {/* Action Panel */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+
+          {/* User badge — avatar only on mobile */}
+          <div className="bg-slate-950/40 border border-slate-800 rounded-xl px-2 sm:px-3 py-1.5 flex items-center gap-2 text-xs">
+            <div className="w-6 h-6 rounded-full bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-450 font-black uppercase shrink-0">
               {session.name.substring(0, 2)}
             </div>
-            <div className="text-left leading-none">
+            <div className="hidden sm:block text-left leading-none">
               <div className="font-bold text-white text-xs">{session.name}</div>
               <div className="text-[9px] text-slate-500 mt-0.5 flex items-center gap-1.5">
                 <span>@{session.username}</span>
@@ -613,63 +613,66 @@ export default function Dashboard({
             </div>
           </div>
 
-          {/* Refresh */}
-          <button 
-            onClick={() => router.refresh()} 
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition shrink-0"
+          {/* Refresh — icon only */}
+          <button
+            onClick={() => router.refresh()}
+            className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition"
             title="Refresh Data"
           >
-            <RefreshCcw className="w-4.5 h-4.5" />
+            <RefreshCcw className="w-4 h-4" />
           </button>
 
-          {/* Change Password Trigger */}
+          {/* Change Password — icon on mobile, icon+text on sm+ */}
           <button
             onClick={() => {
               setErrorMsg("");
               setChangePasswordData({ oldPassword: "", newPassword: "", confirmPassword: "" });
               setActiveModal("CHANGE_PASSWORD");
             }}
-            className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-3 py-2.5 rounded-xl text-xs font-semibold border border-slate-750 transition"
-            title="Change Your Password"
+            className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-2 sm:px-3 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-750 transition"
+            title="Change Password"
           >
-            <Key className="w-4 h-4 text-amber-500" />
-            <span>Change Password</span>
+            <Key className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="hidden sm:inline">Password</span>
           </button>
 
-          {/* Users Panel Trigger */}
+          {/* Users Panel — icon on mobile, icon+text on sm+ */}
           {isAdmin && (
             <button
               onClick={() => {
                 setErrorMsg("");
                 setActiveModal("USER_MANAGEMENT");
               }}
-              className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-3 py-2.5 rounded-xl text-xs font-semibold border border-slate-750 transition"
+              className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-750 text-white px-2 sm:px-3 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-750 transition"
+              title="Users Panel"
             >
-              <Users className="w-4 h-4 text-blue-400" />
-              Users Panel
+              <Users className="w-4 h-4 text-blue-400 shrink-0" />
+              <span className="hidden sm:inline">Users</span>
             </button>
           )}
 
-          {/* Logout */}
+          {/* Logout — icon on mobile, icon+text on sm+ */}
           <button
             onClick={handleLogout}
-            className="flex items-center gap-1.5 bg-slate-800 hover:bg-rose-950/30 hover:text-rose-455 hover:border-rose-900/50 text-slate-350 px-3 py-2.5 rounded-xl text-xs font-semibold border border-slate-750 transition shrink-0"
+            className="flex items-center gap-1.5 bg-slate-800 hover:bg-rose-950/30 hover:text-rose-455 hover:border-rose-900/50 text-slate-350 px-2 sm:px-3 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold border border-slate-750 transition"
+            title="Logout"
           >
-            <LogOut className="w-4.5 h-4.5" />
-            Logout
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Logout</span>
           </button>
 
-          {/* New Request Button */}
+          {/* New Request — icon+text always, shorter on mobile */}
           {canModify && (
-            <button 
+            <button
               onClick={() => {
                 setErrorMsg("");
                 setActiveModal("REQUEST");
               }}
-              className="flex items-center gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-blue-500/15 transition-all transform hover:scale-[1.02] shrink-0"
+              className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[36px] rounded-xl text-xs font-semibold shadow-lg shadow-blue-500/15 transition-all shrink-0"
             >
-              <Plus className="w-4.5 h-4.5" />
-              New Request
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline sm:inline">New Request</span>
+              <span className="xs:hidden sm:hidden">New</span>
             </button>
           )}
 
@@ -678,7 +681,7 @@ export default function Dashboard({
       </header>
 
       {/* Tabs Selector */}
-      <section className="bg-slate-950/45 border-b border-slate-850 px-6 py-2 flex gap-4">
+      <section className="bg-slate-950/45 border-b border-slate-850 px-3 sm:px-6 py-1 flex gap-1 sm:gap-4 overflow-x-auto">
         <button
           onClick={() => setActiveTab("REQUESTS")}
           className={`px-4 py-2 text-xs font-bold transition-all relative ${
@@ -710,7 +713,7 @@ export default function Dashboard({
       </section>
 
       {/* Main Contents */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
         
         {activeTab === "REQUESTS" ? (
           <>
@@ -769,7 +772,7 @@ export default function Dashboard({
                   placeholder="Search by machine name, MRN, Transfer Note, or site..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-850 hover:border-slate-750 focus:border-blue-500 rounded-xl text-sm focus:outline-none transition text-white"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-850 hover:border-slate-750 focus:border-blue-500 rounded-xl text-base sm:text-sm focus:outline-none transition text-white"
                 />
               </div>
 
@@ -778,7 +781,7 @@ export default function Dashboard({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-slate-900 border border-slate-850 focus:border-blue-500 px-3 py-2.5 rounded-xl text-sm focus:outline-none transition w-full sm:w-48 text-slate-200"
+                  className="bg-slate-900 border border-slate-850 focus:border-blue-500 px-3 py-2.5 rounded-xl text-base sm:text-sm focus:outline-none transition w-full sm:w-48 text-slate-200"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="PENDING">Pending Approval</option>
@@ -1030,7 +1033,7 @@ export default function Dashboard({
 
       {/* MODALS CONTAINER */}
       {activeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-955/80 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-955/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
           
           {/* USER MANAGEMENT MODAL */}
           {activeModal === "USER_MANAGEMENT" && isAdmin && (
@@ -1042,7 +1045,7 @@ export default function Dashboard({
 
           {/* REQUEST MODAL */}
           {activeModal === "REQUEST" && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <Plus className="w-5 h-5 text-blue-500" />
@@ -1073,7 +1076,7 @@ export default function Dashboard({
                       placeholder="e.g. MRN-55610"
                       value={newRequest.mrnNumber}
                       onChange={(e) => setNewRequest({ ...newRequest, mrnNumber: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
 
@@ -1085,7 +1088,7 @@ export default function Dashboard({
                       min={1}
                       value={newRequest.quantity}
                       onChange={(e) => setNewRequest({ ...newRequest, quantity: parseInt(e.target.value) || 1 })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1098,7 +1101,7 @@ export default function Dashboard({
                     placeholder="e.g. SANY SY215 Excavator, Torque Wrench 1/2"
                     value={newRequest.itemName}
                     onChange={(e) => setNewRequest({ ...newRequest, itemName: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -1108,7 +1111,7 @@ export default function Dashboard({
                     required
                     value={newRequest.targetSite}
                     onChange={(e) => setNewRequest({ ...newRequest, targetSite: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
                   >
                     <option value="">Select target project / site...</option>
                     {sites.map(s => (
@@ -1124,7 +1127,7 @@ export default function Dashboard({
                     placeholder="Provide details on where the machine will be deployed..."
                     value={newRequest.purpose}
                     onChange={(e) => setNewRequest({ ...newRequest, purpose: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1151,7 +1154,7 @@ export default function Dashboard({
 
           {/* EDIT REQUEST MODAL (ADMIN ONLY) */}
           {activeModal === "EDIT" && isAdmin && selectedRequest && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <Edit className="w-5 h-5 text-blue-550" />
@@ -1184,7 +1187,7 @@ export default function Dashboard({
                       required
                       value={editFormData.mrnNumber}
                       onChange={(e) => setEditFormData({ ...editFormData, mrnNumber: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
 
@@ -1196,7 +1199,7 @@ export default function Dashboard({
                       min={1}
                       value={editFormData.quantity}
                       onChange={(e) => setEditFormData({ ...editFormData, quantity: parseInt(e.target.value) || 1 })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1208,7 +1211,7 @@ export default function Dashboard({
                     required
                     value={editFormData.itemName}
                     onChange={(e) => setEditFormData({ ...editFormData, itemName: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -1233,7 +1236,7 @@ export default function Dashboard({
                     rows={3}
                     value={editFormData.purpose}
                     onChange={(e) => setEditFormData({ ...editFormData, purpose: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1243,7 +1246,7 @@ export default function Dashboard({
                     <select
                       value={editFormData.machineId}
                       onChange={(e) => setEditFormData({ ...editFormData, machineId: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="">No unit assigned</option>
                       {machines.map(m => (
@@ -1257,7 +1260,7 @@ export default function Dashboard({
                     <select
                       value={editFormData.status}
                       onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="PENDING">Pending Approval</option>
                       <option value="APPROVED">Approved</option>
@@ -1295,7 +1298,7 @@ export default function Dashboard({
 
           {/* RECEIVE AT WORKSHOP MODAL */}
           {activeModal === "RECEIVE" && selectedRequest && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <PackageOpen className="w-5 h-5 text-emerald-500" />
@@ -1336,7 +1339,7 @@ export default function Dashboard({
                       required
                       value={receiptData.receivedDate}
                       onChange={(e) => setReceiptData({ ...receiptData, receivedDate: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1348,7 +1351,7 @@ export default function Dashboard({
                     <select
                       value={receiptData.machineId}
                       onChange={(e) => setReceiptData({ ...receiptData, machineId: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="">No unit linked</option>
                       {/* Only list units in workshop or currently linked to this request */}
@@ -1363,7 +1366,7 @@ export default function Dashboard({
                     <select
                       value={receiptData.condition}
                       onChange={(e) => setReceiptData({ ...receiptData, condition: e.target.value })}
-                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white"
                     >
                       <option value="GOOD">Operational (Good)</option>
                       <option value="DAMAGED">Damaged</option>
@@ -1379,7 +1382,7 @@ export default function Dashboard({
                     placeholder="Log condition, serial numbers, operational status..."
                     value={receiptData.receiptNotes}
                     onChange={(e) => setReceiptData({ ...receiptData, receiptNotes: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1399,7 +1402,7 @@ export default function Dashboard({
                   </div>
 
                   {filePreviews && (
-                    <div className="grid grid-cols-4 gap-2 mt-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
                       {filePreviews.map((p, idx) => (
                         <div key={idx} className="relative aspect-square border border-slate-800 rounded-lg overflow-hidden bg-slate-955">
                           {p.type.startsWith("video/") ? (
@@ -1443,7 +1446,7 @@ export default function Dashboard({
 
           {/* DISPATCH TO SITE MODAL */}
           {activeModal === "DISPATCH" && selectedRequest && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <ArrowRightLeft className="w-5 h-5 text-blue-500" />
@@ -1488,7 +1491,7 @@ export default function Dashboard({
                         required
                         value={dispatchData.sentSiteDate}
                         onChange={(e) => setDispatchData({ ...dispatchData, sentSiteDate: e.target.value })}
-                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                       />
                     </div>
                   </div>
@@ -1501,7 +1504,7 @@ export default function Dashboard({
                       placeholder="e.g. TN-8854"
                       value={dispatchData.transferNoteNo}
                       onChange={(e) => setDispatchData({ ...dispatchData, transferNoteNo: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                     />
                   </div>
                 </div>
@@ -1528,7 +1531,7 @@ export default function Dashboard({
                     placeholder="Log delivery details, vehicle numbers, remarks..."
                     value={dispatchData.dispatchNotes}
                     onChange={(e) => setDispatchData({ ...dispatchData, dispatchNotes: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1549,7 +1552,7 @@ export default function Dashboard({
                   </div>
 
                   {filePreviews && (
-                    <div className="grid grid-cols-4 gap-2 mt-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
                       {filePreviews.map((p, idx) => (
                         <div key={idx} className="relative aspect-square border border-slate-800 rounded-lg overflow-hidden bg-slate-955">
                           {p.type.startsWith("video/") ? (
@@ -1593,7 +1596,7 @@ export default function Dashboard({
 
           {/* RETURN / REPAIR MODAL */}
           {activeModal === "RETURN" && selectedRequest && canModify && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <ArrowRightLeft className="w-5 h-5 text-indigo-500 animate-spin-slow" />
@@ -1637,7 +1640,7 @@ export default function Dashboard({
                         required
                         value={returnData.returnedDate}
                         onChange={(e) => setReturnData({ ...returnData, returnedDate: e.target.value })}
-                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                        className="w-full bg-slate-955 border border-slate-800 rounded-xl pl-10 pr-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                       />
                     </div>
                   </div>
@@ -1647,7 +1650,7 @@ export default function Dashboard({
                     <select
                       value={returnData.returnReason}
                       onChange={(e) => setReturnData({ ...returnData, returnReason: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
                     >
                       <option value="PROJECT_END">Project Ended / Works Completed</option>
                       <option value="REPAIR">Machine Breakdown / Repair Needed</option>
@@ -1662,7 +1665,7 @@ export default function Dashboard({
                   <select
                     value={returnData.condition}
                     onChange={(e) => setReturnData({ ...returnData, condition: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3 py-2.5 text-base sm:text-xs focus:outline-none focus:border-blue-500 transition text-white text-slate-200"
                   >
                     <option value="GOOD">Operational (Good)</option>
                     <option value="DAMAGED">Damaged / Needs Servicing</option>
@@ -1677,7 +1680,7 @@ export default function Dashboard({
                     placeholder="Log details on damage, parts breakdown, or general remarks..."
                     value={returnData.returnNotes}
                     onChange={(e) => setReturnData({ ...returnData, returnNotes: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white resize-none"
                   />
                 </div>
 
@@ -1697,7 +1700,7 @@ export default function Dashboard({
                   </div>
 
                   {filePreviews && (
-                    <div className="grid grid-cols-4 gap-2 mt-2">
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
                       {filePreviews.map((p, idx) => (
                         <div key={idx} className="relative aspect-square border border-slate-800 rounded-lg overflow-hidden bg-slate-955">
                           {p.type.startsWith("video/") ? (
@@ -1741,7 +1744,7 @@ export default function Dashboard({
 
           {/* TIMELINE VIEW MODAL (WITH STRICT TIMESTAMP LOGGING) */}
           {activeModal === "TIMELINE" && selectedRequest && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <div className="space-y-0.5">
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -1973,7 +1976,7 @@ export default function Dashboard({
 
           {/* STANDARD CHANGE PASSWORD MODAL */}
           {activeModal === "CHANGE_PASSWORD" && (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl max-h-[95vh] overflow-y-auto my-auto">
               <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b border-slate-850">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <Key className="w-5 h-5 text-amber-500" />
@@ -2006,7 +2009,7 @@ export default function Dashboard({
                     placeholder="Enter current password"
                     value={changePasswordData.oldPassword}
                     onChange={(e) => setChangePasswordData({ ...changePasswordData, oldPassword: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -2018,7 +2021,7 @@ export default function Dashboard({
                     placeholder="Enter new password"
                     value={changePasswordData.newPassword}
                     onChange={(e) => setChangePasswordData({ ...changePasswordData, newPassword: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -2030,7 +2033,7 @@ export default function Dashboard({
                     placeholder="Confirm new password"
                     value={changePasswordData.confirmPassword}
                     onChange={(e) => setChangePasswordData({ ...changePasswordData, confirmPassword: e.target.value })}
-                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                    className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                   />
                 </div>
 
@@ -2099,7 +2102,7 @@ export default function Dashboard({
                   placeholder="Enter current password"
                   value={changePasswordData.oldPassword}
                   onChange={(e) => setChangePasswordData({ ...changePasswordData, oldPassword: e.target.value })}
-                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                 />
               </div>
 
@@ -2111,7 +2114,7 @@ export default function Dashboard({
                   placeholder="Enter new password"
                   value={changePasswordData.newPassword}
                   onChange={(e) => setChangePasswordData({ ...changePasswordData, newPassword: e.target.value })}
-                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                 />
               </div>
 
@@ -2123,7 +2126,7 @@ export default function Dashboard({
                   placeholder="Confirm new password"
                   value={changePasswordData.confirmPassword}
                   onChange={(e) => setChangePasswordData({ ...changePasswordData, confirmPassword: e.target.value })}
-                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-blue-500 transition text-white"
+                  className="w-full bg-slate-955 border border-slate-800 rounded-xl px-3.5 py-2 text-base sm:text-sm focus:outline-none focus:border-blue-500 transition text-white"
                 />
               </div>
 
