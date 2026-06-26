@@ -2,6 +2,55 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import crypto from "crypto";
+import sharp from "sharp";
+
+const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB
+const IMAGE_MAX_DIMENSION = 1920;
+const THUMB_WIDTH = 480;
+const THUMB_HEIGHT = 360;
+const WEBP_QUALITY = 75;
+
+const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "ogg", "mov", "avi", "mkv", "flv"]);
+
+function getExt(filename: string): string {
+  const parts = filename.split(".");
+  return parts.length > 1 ? (parts.pop() ?? "bin").toLowerCase() : "bin";
+}
+
+async function compressImage(
+  buffer: Buffer,
+  uploadDir: string,
+  basename: string
+): Promise<{ url: string; thumbnailUrl: string; fileSize: number; originalSize: number }> {
+  const originalSize = buffer.byteLength;
+
+  // Full-size compressed image
+  const compressed = await sharp(buffer)
+    .rotate() // auto-rotate from EXIF
+    .resize(IMAGE_MAX_DIMENSION, IMAGE_MAX_DIMENSION, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: WEBP_QUALITY })
+    .toBuffer();
+
+  const filename = `${basename}.webp`;
+  await writeFile(join(uploadDir, filename), compressed);
+
+  // Thumbnail
+  const thumb = await sharp(buffer)
+    .rotate()
+    .resize(THUMB_WIDTH, THUMB_HEIGHT, { fit: "cover" })
+    .webp({ quality: 65 })
+    .toBuffer();
+
+  const thumbFilename = `${basename}_thumb.webp`;
+  await writeFile(join(uploadDir, thumbFilename), thumb);
+
+  return {
+    url: `/uploads/${filename}`,
+    thumbnailUrl: `/uploads/${thumbFilename}`,
+    fileSize: compressed.byteLength,
+    originalSize,
+  };
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,41 +62,58 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No files provided" }, { status: 400 });
     }
 
-    // Ensure public/uploads exists
     const uploadDir = join(process.cwd(), "public", "uploads");
     await mkdir(uploadDir, { recursive: true });
 
-    const savedUrls: { url: string; type: string }[] = [];
+    // Process all files in parallel
+    const results = await Promise.all(
+      files
+        .filter((file) => file.name && file.size > 0)
+        .map(async (file) => {
+          if (file.size > MAX_FILE_SIZE) {
+            throw new Error(`File "${file.name}" exceeds the 100 MB limit.`);
+          }
 
-    for (const file of files) {
-      // Validate file size or empty files
-      if (!file.name || file.size === 0) continue;
+          const bytes = await file.arrayBuffer();
+          const buffer = Buffer.from(bytes);
+          const ext = getExt(file.name);
+          const uniqueId = crypto.randomUUID();
+          const basename = `${phase.toLowerCase()}_${uniqueId}`;
+          const isVideo = file.type.startsWith("video/") || VIDEO_EXTENSIONS.has(ext);
 
-      const bytes = await file.arrayBuffer();
-      const buffer = Buffer.from(bytes);
+          if (isVideo) {
+            // Save video as-is (client-side compression recommended for large files)
+            const filename = `${basename}.${ext}`;
+            await writeFile(join(uploadDir, filename), buffer);
+            return {
+              url: `/uploads/${filename}`,
+              thumbnailUrl: null,
+              type: "VIDEO",
+              fileSize: buffer.byteLength,
+              originalSize: buffer.byteLength,
+            };
+          }
 
-      // Generate a unique filename using built-in crypto.randomUUID
-      const uniqueId = crypto.randomUUID();
-      const fileParts = file.name.split(".");
-      const ext = fileParts.length > 1 ? fileParts.pop() : "bin";
-      const filename = `${phase.toLowerCase()}_${uniqueId}.${ext}`;
-      const filePath = join(uploadDir, filename);
+          // Image: compress with sharp
+          try {
+            const result = await compressImage(buffer, uploadDir, basename);
+            return { ...result, type: "IMAGE" };
+          } catch {
+            // Fallback: save original if sharp fails (e.g. unsupported format)
+            const filename = `${basename}.${ext}`;
+            await writeFile(join(uploadDir, filename), buffer);
+            return {
+              url: `/uploads/${filename}`,
+              thumbnailUrl: null,
+              type: "IMAGE",
+              fileSize: buffer.byteLength,
+              originalSize: buffer.byteLength,
+            };
+          }
+        })
+    );
 
-      await writeFile(filePath, buffer);
-
-      // Determine type based on MIME type or file extension
-      let type = "IMAGE";
-      if (file.type.startsWith("video/") || ["mp4", "webm", "ogg", "mov", "avi"].includes(ext?.toLowerCase() || "")) {
-        type = "VIDEO";
-      }
-
-      savedUrls.push({
-        url: `/uploads/${filename}`,
-        type,
-      });
-    }
-
-    return NextResponse.json({ success: true, files: savedUrls });
+    return NextResponse.json({ success: true, files: results });
   } catch (err: any) {
     console.error("Upload error:", err);
     return NextResponse.json({ error: err.message || "Upload failed" }, { status: 500 });

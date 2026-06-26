@@ -21,6 +21,9 @@ interface MediaFile {
   url: string;
   type: string;
   phase: string;
+  thumbnailUrl?: string | null;
+  fileSize?: number | null;
+  originalSize?: number | null;
   createdAt: string | Date;
 }
 
@@ -74,9 +77,9 @@ export default function InventoryPanel({
   const [editMachineFiles, setEditMachineFiles] = useState<FileList | null>(null);
   const [editMachinePreviews, setEditMachinePreviews] = useState<{ name: string; type: string; url: string }[] | null>(null);
 
-  const uploadFiles = async (phase: string, filesList: FileList | null): Promise<{ url: string; type: string }[]> => {
+  const uploadFiles = async (phase: string, filesList: FileList | null): Promise<{ url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[]> => {
     if (!filesList || filesList.length === 0) return [];
-    
+
     const formData = new FormData();
     formData.append("phase", phase);
     for (let i = 0; i < filesList.length; i++) {
@@ -547,7 +550,7 @@ export default function InventoryPanel({
                                   </a>
                                 ) : (
                                   <a href={file.url} target="_blank" rel="noopener noreferrer" className="w-full h-full block">
-                                    <img src={file.url} alt={m.name} className="w-full h-full object-cover group-hover:scale-110 transition duration-300" />
+                                    <img src={file.thumbnailUrl || file.url} alt={m.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-110 transition duration-300" />
                                   </a>
                                 )}
                               </div>

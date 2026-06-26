@@ -82,6 +82,9 @@ model MediaFile {
   url              String          // Relative path like /uploads/filename.ext
   type             String          // "IMAGE" | "VIDEO"
   phase            String          // "RECEIPT" | "DISPATCH" | "RETURN" | "MACHINE_REGISTER" | "MACHINE_ASSIGN"
+  thumbnailUrl     String?         // Path to compressed thumbnail (images only)
+  fileSize         Int?            // Compressed file size in bytes
+  originalSize     Int?            // Original file size before compression
   createdAt        DateTime        @default(now())
 
   requestId        String?

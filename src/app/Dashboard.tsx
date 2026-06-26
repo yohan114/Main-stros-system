@@ -16,6 +16,50 @@ import {
 import UserManagement from "./UserManagement";
 import InventoryPanel from "./InventoryPanel";
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function MediaTile({ media }: { media: { id: string; url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null } }) {
+  const savedPct = media.originalSize && media.fileSize && media.originalSize > media.fileSize
+    ? Math.round((1 - media.fileSize / media.originalSize) * 100)
+    : null;
+
+  if (media.type === "VIDEO") {
+    return (
+      <div className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition">
+        <video src={media.url} controls className="w-full h-full object-cover" preload="metadata" />
+        {media.fileSize && (
+          <span className="absolute bottom-1 right-1 text-[8px] bg-black/60 text-slate-300 px-1 rounded">
+            {formatBytes(media.fileSize)}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const thumb = media.thumbnailUrl || media.url;
+  return (
+    <div className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition group">
+      <a href={media.url} target="_blank" rel="noopener noreferrer" className="block w-full h-full">
+        <img src={thumb} alt="Media" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
+      </a>
+      {savedPct !== null && savedPct > 0 && (
+        <span className="absolute top-1 left-1 text-[8px] bg-emerald-900/80 text-emerald-300 px-1 rounded font-bold">
+          -{savedPct}%
+        </span>
+      )}
+      {media.fileSize && (
+        <span className="absolute bottom-1 right-1 text-[8px] bg-black/60 text-slate-300 px-1 rounded">
+          {formatBytes(media.fileSize)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 interface Site {
   id: string;
   name: string;
@@ -37,6 +81,9 @@ interface MediaFile {
   url: string;
   type: string;
   phase: string;
+  thumbnailUrl?: string | null;
+  fileSize?: number | null;
+  originalSize?: number | null;
   createdAt: Date;
 }
 
@@ -100,6 +147,7 @@ export default function Dashboard({
   const [activeModal, setActiveModal] = useState<"REQUEST" | "RECEIVE" | "DISPATCH" | "RETURN" | "TIMELINE" | "USER_MANAGEMENT" | "EDIT" | "CHANGE_PASSWORD" | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<MachineRequest | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   // Change Password Form State
@@ -270,10 +318,12 @@ export default function Dashboard({
     }
   };
 
-  // Upload
-  const uploadFiles = async (phase: string): Promise<{ url: string; type: string }[]> => {
+  // Upload with compression status
+  const uploadFiles = async (phase: string): Promise<{ url: string; type: string; thumbnailUrl?: string | null; fileSize?: number | null; originalSize?: number | null }[]> => {
     if (!selectedFiles || selectedFiles.length === 0) return [];
-    
+
+    setUploadStatus(`Compressing & uploading ${selectedFiles.length} file(s)...`);
+
     const formData = new FormData();
     formData.append("phase", phase);
     for (let i = 0; i < selectedFiles.length; i++) {
@@ -285,6 +335,7 @@ export default function Dashboard({
       body: formData,
     });
 
+    setUploadStatus("");
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.error || "Failed to upload files");
@@ -352,6 +403,7 @@ export default function Dashboard({
       }
     } catch (err: any) {
       setSubmitting(false);
+      setUploadStatus("");
       setErrorMsg(err.message || "Something went wrong during file uploads");
     }
   };
@@ -394,6 +446,7 @@ export default function Dashboard({
       }
     } catch (err: any) {
       setSubmitting(false);
+      setUploadStatus("");
       setErrorMsg(err.message || "Something went wrong during file uploads");
     }
   };
@@ -429,6 +482,7 @@ export default function Dashboard({
       }
     } catch (err: any) {
       setSubmitting(false);
+      setUploadStatus("");
       setErrorMsg(err.message || "Something went wrong during file uploads");
     }
   };
@@ -1380,7 +1434,7 @@ export default function Dashboard({
                     className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Confirm Receipt
+                    {uploadStatus || "Confirm Receipt"}
                   </button>
                 </div>
               </form>
@@ -1530,7 +1584,7 @@ export default function Dashboard({
                     className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Confirm Dispatch
+                    {uploadStatus || "Confirm Dispatch"}
                   </button>
                 </div>
               </form>
@@ -1678,7 +1732,7 @@ export default function Dashboard({
                     className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-800 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-lg transition"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Confirm Return
+                    {uploadStatus || "Confirm Return"}
                   </button>
                 </div>
               </form>
@@ -1793,15 +1847,7 @@ export default function Dashboard({
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Receipt Photos & Videos:</span>
                             <div className="grid grid-cols-3 gap-2">
                               {selectedRequest.mediaFiles.filter(m => m.phase === "RECEIPT").map((m) => (
-                                <div key={m.id} className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition">
-                                  {m.type === "VIDEO" ? (
-                                    <video src={m.url} controls className="w-full h-full object-cover" />
-                                  ) : (
-                                    <a href={m.url} target="_blank" rel="noopener noreferrer">
-                                      <img src={m.url} alt="Receipt Media" className="w-full h-full object-cover cursor-zoom-in" />
-                                    </a>
-                                  )}
-                                </div>
+                                <MediaTile key={m.id} media={m} />
                               ))}
                             </div>
                           </div>
@@ -1849,11 +1895,7 @@ export default function Dashboard({
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Dispatch Photos:</span>
                             <div className="grid grid-cols-3 gap-2">
                               {selectedRequest.mediaFiles.filter(m => m.phase === "DISPATCH").map((m) => (
-                                <div key={m.id} className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955">
-                                  <a href={m.url} target="_blank" rel="noopener noreferrer">
-                                    <img src={m.url} alt="Dispatch Media" className="w-full h-full object-cover cursor-zoom-in" />
-                                  </a>
-                                </div>
+                                <MediaTile key={m.id} media={m} />
                               ))}
                             </div>
                           </div>
@@ -1902,15 +1944,7 @@ export default function Dashboard({
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Return Photos & Videos:</span>
                             <div className="grid grid-cols-3 gap-2">
                               {selectedRequest.mediaFiles.filter(m => m.phase === "RETURN").map((m) => (
-                                <div key={m.id} className="relative aspect-video rounded-lg overflow-hidden border border-slate-800 bg-slate-955 hover:border-slate-650 transition">
-                                  {m.type === "VIDEO" ? (
-                                    <video src={m.url} controls className="w-full h-full object-cover" />
-                                  ) : (
-                                    <a href={m.url} target="_blank" rel="noopener noreferrer">
-                                      <img src={m.url} alt="Return Media" className="w-full h-full object-cover cursor-zoom-in" />
-                                    </a>
-                                  )}
-                                </div>
+                                <MediaTile key={m.id} media={m} />
                               ))}
                             </div>
                           </div>
