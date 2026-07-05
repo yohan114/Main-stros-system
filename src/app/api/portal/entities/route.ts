@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 // mapping. Token-authed via x-portal-token (proxy matcher exempts /api).
 export async function GET(request: NextRequest) {
   const token = request.headers.get("x-portal-token");
-  const expected = process.env.PORTAL_TOKEN;
+  const expected = process.env.MAINSTORES_PORTAL_TOKEN || process.env.PORTAL_TOKEN;
   if (!expected || !token || token !== expected) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
