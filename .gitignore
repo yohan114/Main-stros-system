@@ -51,3 +51,6 @@ dev.db-wal
 # uploaded uploads
 public/uploads/*
 !public/uploads/.gitkeep
+
+# database backups
+/backups

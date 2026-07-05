@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 export function proxy(request: NextRequest) {
-  const session = request.cookies.get("session")?.value;
+  const session = request.cookies.get("mainstores_session")?.value;
   const { pathname } = request.nextUrl;
 
   // Bypass authentication check for login, assets, static uploads, and favicon

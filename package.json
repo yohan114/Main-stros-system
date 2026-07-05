@@ -6,7 +6,8 @@
     "dev": "next dev -p 1111",
     "build": "next build",
     "start": "next start -p 1111",
-    "lint": "eslint"
+    "lint": "eslint",
+    "backup": "node scripts/backup.js"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.8.0",

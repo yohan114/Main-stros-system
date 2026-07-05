@@ -21,71 +21,38 @@ function hashPassword(password) {
   return `${salt}:${hash}`;
 }
 
+// No hardcoded passwords in source. Each account draws its password from an env
+// var, or gets a random one printed once. All seeded accounts are forced to
+// change their password on first login (mustChangePassword).
+function resolvePassword(envVar, generatedLabel) {
+  const fromEnv = process.env[envVar];
+  if (fromEnv) return { password: fromEnv, generated: false };
+  const password = crypto.randomBytes(9).toString("base64url");
+  console.log(`  Generated ${generatedLabel} password (save it now): ${password}`);
+  return { password, generated: true };
+}
+
+async function seedUser(username, name, role, envVar) {
+  const existing = await prisma.user.findUnique({ where: { username } });
+  if (existing) return;
+  const { password } = resolvePassword(envVar, `${username} (${role})`);
+  await prisma.user.create({
+    data: {
+      username,
+      name,
+      passwordHash: hashPassword(password),
+      role,
+      mustChangePassword: true,
+    },
+  });
+  console.log(`Created ${role} user: '${username}' (must change password on first login)`);
+}
+
 async function main() {
   console.log("Seeding database at:", dbPath);
-
-  // 1. Seed System Admin
-  const adminUsername = "admin";
-  const adminPassword = "admin123";
-  const adminHash = hashPassword(adminPassword);
-
-  const existingAdmin = await prisma.user.findUnique({
-    where: { username: adminUsername }
-  });
-
-  if (!existingAdmin) {
-    await prisma.user.create({
-      data: {
-        username: adminUsername,
-        name: "System Admin",
-        passwordHash: adminHash,
-        role: "ADMIN"
-      }
-    });
-    console.log(`Created default admin user: '${adminUsername}' with password '${adminPassword}'`);
-  }
-
-  // 2. Seed Head Office
-  const hoUsername = "ho";
-  const hoPassword = "ho123";
-  const hoHash = hashPassword(hoPassword);
-
-  const existingHO = await prisma.user.findUnique({
-    where: { username: hoUsername }
-  });
-
-  if (!existingHO) {
-    await prisma.user.create({
-      data: {
-        username: hoUsername,
-        name: "Head Office Approver",
-        passwordHash: hoHash,
-        role: "HEADOFFICE"
-      }
-    });
-    console.log(`Created default Head Office user: '${hoUsername}' with password '${hoPassword}'`);
-  }
-
-  // 3. Seed Storekeeper
-  const skUsername = "sk";
-  const skPassword = "sk123";
-  const skHash = hashPassword(skPassword);
-
-  const existingSK = await prisma.user.findUnique({
-    where: { username: skUsername }
-  });
-
-  if (!existingSK) {
-    await prisma.user.create({
-      data: {
-        username: skUsername,
-        name: "Storekeeper One",
-        passwordHash: skHash,
-        role: "SK"
-      }
-    });
-    console.log(`Created default Storekeeper user: '${skUsername}' with password '${skPassword}'`);
-  }
+  await seedUser("admin", "System Admin", "ADMIN", "SEED_ADMIN_PASSWORD");
+  await seedUser("ho", "Head Office Approver", "HEADOFFICE", "SEED_HO_PASSWORD");
+  await seedUser("sk", "Storekeeper One", "SK", "SEED_SK_PASSWORD");
 }
 
 main()
