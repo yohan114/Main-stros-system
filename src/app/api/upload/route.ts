@@ -2,9 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import crypto from "crypto";
+import { getSession } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
   try {
+    // The proxy matcher exempts /api, so this handler must enforce auth itself.
+    // Without this, anyone on the LAN could write files into public/uploads.
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const formData = await request.formData();
     const files = formData.getAll("files") as File[];
     const phase = formData.get("phase")?.toString() || "RECEIPT";
